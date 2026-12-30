@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=joan OTA: break a reboot loop caused by audio module autoload
+DefaultDependencies=no
+ConditionPathExists=/var/lib/joan-ota/armed
+After=systemd-remount-fs.service
+Before=systemd-udevd.service systemd-udev-trigger.service systemd-modules-load.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/joan-ota-bootcount
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=joan OTA: one guarded attempt to load held audio modules
+ConditionPathExists=/var/lib/joan-ota/try-audio
+After=sshd.service NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/joan-ota-audio-try
+
+[Install]
+WantedBy=multi-user.target

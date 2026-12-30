@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+# joan-ota-audio-try -- loads held audio modules once after Wi-Fi/SSH settles,
+# consuming /var/lib/joan-ota/try-audio beforehand so any crash cannot repeat.
+set -eu
+
+d=/var/lib/joan-ota
+
+[ -e "$d/try-audio" ] || exit 0
+rm -f "$d/try-audio"
+sync
+sleep "${JOAN_OTA_AUDIO_TRY_DELAY:-45}"
+logger -t joan-ota-audio-try "probing snd_soc_wcd934x snd_soc_es9218p snd_soc_sdm845"
+modprobe -a snd_soc_wcd934x snd_soc_es9218p snd_soc_sdm845

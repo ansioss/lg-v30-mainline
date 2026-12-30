@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+# joan-ota-bootcount -- runs before udev on every boot while /var/lib/joan-ota/armed
+# is set. If a second unconfirmed boot occurs, writes an audio module hold so a
+# codec/machine driver fault at udev autoload cannot cause a boot loop.
+set -eu
+
+d=/var/lib/joan-ota
+hold=/etc/modprobe.d/joan-ota-audio-hold.conf
+
+[ -e "$d/armed" ] || exit 0
+
+n=$(cat "$d/boots" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" >"$d/boots"
+sync
+
+[ "$n" -ge 2 ] || exit 0
+[ -e "$hold" ] && exit 0
+printf 'blacklist snd_soc_es9218p\nblacklist snd_soc_sdm845\nblacklist snd_soc_wcd934x\n' >"$hold"
+sync
+echo "joan-ota-bootcount: unconfirmed boot #$n, audio module hold engaged" >&2

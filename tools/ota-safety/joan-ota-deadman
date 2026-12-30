@@ -1,0 +1,82 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+# joan-ota-deadman -- started at boot by joan-ota-deadman.service.
+# While /var/lib/joan-ota/armed exists on device-lg-joan, waits for the
+# operator to confirm the new kernel over Wi-Fi SSH
+# (rm -f /var/lib/joan-ota/armed /var/lib/joan-ota/boots).
+# If unconfirmed after JOAN_OTA_DEADMAN_WAIT seconds, restores boot-good.img to
+# the configured kernel partition, verifies SHA-256 readback, disarms, and
+# reboots once.
+set -eu
+
+LIMIT=32108544
+d=/var/lib/joan-ota
+wait_s=${JOAN_OTA_DEADMAN_WAIT:-600}
+
+[ -e "$d/armed" ] || exit 0
+
+if [ ! -f /usr/share/misc/source_deviceinfo ]; then
+	echo "joan-ota-deadman: source_deviceinfo missing, not touching partitions" >&2
+	exit 0
+fi
+# shellcheck disable=SC1091
+. /usr/share/misc/source_deviceinfo
+if [ "${deviceinfo_codename:-}" != "lg-joan" ] ||
+   [ "${deviceinfo_flash_kernel_on_update:-}" != "true" ]; then
+	echo "joan-ota-deadman: unsupported device (${deviceinfo_codename:-unknown}), not touching partitions" >&2
+	exit 0
+fi
+part=${deviceinfo_flash_fastboot_partition_kernel:-boot}
+
+if [ ! -s "$d/boot-good.img" ]; then
+	echo "joan-ota-deadman: $d/boot-good.img missing, rollback unavailable" >&2
+	exit 0
+fi
+if [ "$(dd if="$d/boot-good.img" bs=8 count=1 2>/dev/null)" != "ANDROID!" ]; then
+	echo "joan-ota-deadman: $d/boot-good.img lacks ANDROID! magic, aborting" >&2
+	exit 1
+fi
+
+i=0
+while [ "$i" -lt "$wait_s" ]; do
+	if [ ! -e "$d/armed" ]; then
+		echo "joan-ota-deadman: boot confirmed, disarming"
+		exit 0
+	fi
+	sleep 10
+	i=$((i + 10))
+done
+
+if [ ! -e "$d/armed" ]; then
+	echo "joan-ota-deadman: boot confirmed at deadline, disarming"
+	exit 0
+fi
+
+bp=$(findfs "PARTLABEL=$part")
+psize=$(lsblk -bno SIZE "$bp")
+n=$(stat -c %s "$d/boot-good.img")
+if [ "$psize" != 41943040 ] || [ "$n" -lt 8388608 ] || [ "$n" -gt "$LIMIT" ] || [ "$n" -gt "$psize" ]; then
+	echo "joan-ota-deadman: boot-good.img ($n B) or $bp ($psize B) failed bounds check" >&2
+	exit 1
+fi
+
+if [ ! -e "$d/armed" ]; then
+	echo "joan-ota-deadman: boot confirmed before restore, disarming"
+	exit 0
+fi
+
+echo "joan-ota-deadman: unconfirmed after ${wait_s}s, restoring boot-good.img to $bp" >&2
+dd if="$d/boot-good.img" of="$bp" bs=1M conv=fsync
+sync
+blockdev --flushbufs "$bp"
+a=$(sha256sum "$d/boot-good.img" | cut -d' ' -f1)
+b=$(head -c "$n" "$bp" | sha256sum | cut -d' ' -f1)
+if [ -z "$a" ] || [ "$a" != "$b" ]; then
+	echo "joan-ota-deadman: readback mismatch, aborting reboot" >&2
+	exit 1
+fi
+
+rm -f "$d/armed" "$d/boots" /etc/modprobe.d/joan-ota-audio-hold.conf
+sync
+systemctl reboot

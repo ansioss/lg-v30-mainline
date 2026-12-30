@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+# boot-deploy preflight hook (install as /etc/boot-deploy/hooks/10-joan-preflight,
+# mode 0755). boot-deploy runs hooks before creating boot.img, copying it to
+# /boot, or flashing the boot partition; a non-zero exit aborts all three.
+# Fails closed unless preconditions for an unattended single-slot flash are met.
+set -eu
+
+fail() {
+	echo "joan-preflight: ABORT: $*" >&2
+	exit 1
+}
+
+[ -f /usr/share/misc/source_deviceinfo ] || exit 0
+# shellcheck disable=SC1091
+. /usr/share/misc/source_deviceinfo
+[ "${deviceinfo_flash_kernel_on_update:-}" = "true" ] || exit 0
+
+# Image builds execute boot-deploy inside a chroot and never flash hardware.
+here=$(stat -c %d:%i / 2>/dev/null || echo x)
+init=$(stat -c %d:%i /proc/1/root/. 2>/dev/null || echo y)
+[ "$here" = "$init" ] || exit 0
+
+[ "${deviceinfo_codename:-}" = "lg-joan" ] ||
+	fail "unsupported deviceinfo_codename '${deviceinfo_codename:-}' (expected lg-joan)"
+
+root_src=$(findmnt -no SOURCE / 2>/dev/null) && [ -n "$root_src" ] ||
+	fail "cannot determine root mount source via findmnt"
+case "$root_src" in
+	/dev/mmcblk*)
+		fail "root filesystem is on microSD ($root_src); refusing to overwrite internal UFS boot partition"
+		;;
+esac
+
+d=/var/lib/joan-ota
+part=${deviceinfo_flash_fastboot_partition_kernel:-boot}
+
+mountpoint -q /boot ||
+	fail "/boot is not mounted (fstab nofail): kernel and initramfs would land on rootfs"
+grep -Eq '^UUID=[0-9a-fA-F-]+[[:space:]]+/[[:space:]]' /etc/fstab ||
+	fail "/etc/fstab: / entry lacks UUID= (pmos_root_uuid would be omitted)"
+grep -Eq '^UUID=[0-9a-fA-F-]+[[:space:]]+/boot[[:space:]]' /etc/fstab ||
+	fail "/etc/fstab: /boot entry lacks UUID= (pmos_boot_uuid would be omitted)"
+
+bp=$(findfs "PARTLABEL=$part") || fail "PARTLABEL=$part not found"
+[ "$(lsblk -bno SIZE "$bp")" = 41943040 ] ||
+	fail "$bp does not match expected LG V30 boot partition size (41943040 B)"
+
+[ -s "$d/boot-good.img" ] ||
+	fail "missing confirmed fallback image $d/boot-good.img"
+fb_sz=$(stat -c %s "$d/boot-good.img" 2>/dev/null || echo 0)
+[ "$fb_sz" -ge 8388608 ] && [ "$fb_sz" -le 32108544 ] ||
+	fail "$d/boot-good.img has invalid size ($fb_sz B, expected 8388608..32108544 B)"
+[ "$(dd if="$d/boot-good.img" bs=8 count=1 2>/dev/null)" = "ANDROID!" ] ||
+	fail "$d/boot-good.img is not a valid Android boot image"
+
+cap=$(cat /sys/class/power_supply/qcom-battery/capacity 2>/dev/null || echo 0)
+[ "$cap" -ge 30 ] || fail "battery capacity ${cap}% is below 30%"
+
+echo "joan-preflight: ok ($bp, battery ${cap}%, fallback image verified)"

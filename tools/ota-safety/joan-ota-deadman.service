@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=joan OTA dead-man: restore confirmed boot image unless new boot is confirmed
+ConditionPathExists=/var/lib/joan-ota/armed
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/joan-ota-deadman
+
+[Install]
+WantedBy=multi-user.target

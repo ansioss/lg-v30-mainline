@@ -1,0 +1,98 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 AnsiOSS <ansioss@posteo.de>
+# SPDX-License-Identifier: MIT
+# joan-ota-verify -- run as root AFTER an apk kernel/initramfs transaction and
+# BEFORE rebooting on device-lg-joan (H930 / US998). Exit 0 confirms that no
+# apk transaction is still running, the target boot partition holds
+# /boot/boot.img byte-for-byte, fits LG aboot's download ceiling, carries the
+# configured DTB model string, and embeds the exact pmos_boot_uuid and
+# pmos_root_uuid of the running system.
+set -eu
+
+LIMIT=32108544
+img=${1:-/boot/boot.img}
+proc_cmdline=${JOAN_OTA_PROC_CMDLINE:-/proc/cmdline}
+
+fail() {
+	echo "joan-ota-verify: ERROR: $*" >&2
+	exit 1
+}
+
+if pgrep -x apk >/dev/null 2>&1; then
+	fail "an apk process is still running; wait for the package transaction to finish"
+fi
+
+[ -f /usr/share/misc/source_deviceinfo ] || fail "/usr/share/misc/source_deviceinfo missing"
+# shellcheck disable=SC1091
+. /usr/share/misc/source_deviceinfo
+if [ "${deviceinfo_codename:-}" != "lg-joan" ] ||
+   [ "${deviceinfo_flash_kernel_on_update:-}" != "true" ]; then
+	fail "unsupported device configuration (${deviceinfo_codename:-unknown}, flash_kernel_on_update=${deviceinfo_flash_kernel_on_update:-false})"
+fi
+part=${deviceinfo_flash_fastboot_partition_kernel:-boot}
+
+mountpoint -q /boot || fail "/boot is not mounted"
+[ -s "$img" ] || fail "$img is missing or empty"
+bp=$(findfs "PARTLABEL=$part") || fail "PARTLABEL=$part not found"
+psize=$(lsblk -bno SIZE "$bp") || fail "cannot read size of $bp"
+n=$(stat -c %s "$img")
+
+[ "$n" -le "$LIMIT" ] || fail "$img is $n B, exceeding LG aboot limit ($LIMIT B)"
+[ "$n" -le "$psize" ] || fail "$img is $n B, exceeding $bp ($psize B)"
+[ "$(dd if="$img" bs=8 count=1 2>/dev/null)" = "ANDROID!" ] ||
+	fail "$img is not an Android boot image"
+
+u32() {
+	od -An -tu4 -j"$1" -N4 "$img" | tr -d ' '
+}
+ksz=$(u32 8)
+rsz=$(u32 16)
+ssz=$(u32 24)
+page=$(u32 36)
+[ "$page" -ge 2048 ] || fail "implausible page size $page"
+pad() {
+	echo $((($1 + page - 1) / page * page))
+}
+want_n=$((page + $(pad "$ksz") + $(pad "$rsz") + $(pad "$ssz")))
+[ "$n" -eq "$want_n" ] ||
+	fail "$img is $n B, header expects $want_n B (truncated?)"
+[ "$ksz" -gt 8000000 ] && [ "$rsz" -gt 1000000 ] ||
+	fail "kernel ($ksz B) or initramfs ($rsz B) implausibly small"
+
+model=""
+target_dtb="/boot/dtbs/${deviceinfo_dtb:-}.dtb"
+if [ -n "${deviceinfo_dtb:-}" ] && [ -s "$target_dtb" ]; then
+	if ! grep -aqF "LG V30" "$img"; then
+		fail "appended DTB in $img lacks 'LG V30' model string"
+	fi
+	dtb_model=$(grep -ao 'LG V30[^[:cntrl:]]*' "$target_dtb" 2>/dev/null | head -n 1 || true)
+	[ -n "$dtb_model" ] ||
+		fail "cannot extract 'LG V30' model string from $target_dtb"
+	model=$dtb_model
+elif [ -r /proc/device-tree/model ]; then
+	dt_model=$(tr -d '\000' </proc/device-tree/model)
+	[ -n "$dt_model" ] || fail "/proc/device-tree/model is empty"
+	model=$dt_model
+else
+	fail "neither $target_dtb nor /proc/device-tree/model is available"
+fi
+grep -aqF "$model" "$img" ||
+	fail "appended DTB in $img does not match target model '$model'"
+
+cmd=$(dd if="$img" bs=64 skip=1 count=8 2>/dev/null | tr -d '\000')
+for key in pmos_boot_uuid pmos_root_uuid; do
+	want=$(tr ' ' '\n' <"$proc_cmdline" | sed -n "s/^$key=//p" | head -n 1)
+	have=$(printf '%s\n' "$cmd" | tr ' ' '\n' | sed -n "s/^$key=//p" | head -n 1)
+	[ -n "$want" ] || fail "$key missing from running kernel cmdline"
+	[ "$want" = "$have" ] || fail "$key mismatch: running '$want' vs new '$have'"
+done
+
+sync
+blockdev --flushbufs "$bp"
+a=$(sha256sum "$img" | cut -d' ' -f1)
+b=$(head -c "$n" "$bp" | sha256sum | cut -d' ' -f1)
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" = "$b" ] ||
+	fail "$bp does not match $img (sha256 '${b:-empty}' != '${a:-empty}')"
+
+echo "joan-ota-verify: OK  $bp == $img  ($n B, model '$model', sha256 $a)"
+echo "joan-ota-verify: cmdline: $cmd"
