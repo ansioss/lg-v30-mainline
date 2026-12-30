@@ -25,9 +25,12 @@ fi
 [ -f /usr/share/misc/source_deviceinfo ] || fail "/usr/share/misc/source_deviceinfo missing"
 # shellcheck disable=SC1091
 . /usr/share/misc/source_deviceinfo
-if [ "${deviceinfo_codename:-}" != "lg-joan" ] ||
-   [ "${deviceinfo_flash_kernel_on_update:-}" != "true" ]; then
-	fail "unsupported device configuration (${deviceinfo_codename:-unknown}, flash_kernel_on_update=${deviceinfo_flash_kernel_on_update:-false})"
+case "${deviceinfo_codename:-}" in
+	lg-joan|lg-joan-us998) ;;
+	*) fail "unsupported device codename (${deviceinfo_codename:-unknown})" ;;
+esac
+if [ "${deviceinfo_flash_kernel_on_update:-}" != "true" ]; then
+	fail "flash_kernel_on_update is not enabled (${deviceinfo_flash_kernel_on_update:-false})"
 fi
 part=${deviceinfo_flash_fastboot_partition_kernel:-boot}
 
@@ -60,24 +63,16 @@ want_n=$((page + $(pad "$ksz") + $(pad "$rsz") + $(pad "$ssz")))
 	fail "kernel ($ksz B) or initramfs ($rsz B) implausibly small"
 
 model=""
-target_dtb="/boot/dtbs/${deviceinfo_dtb:-}.dtb"
-if [ -n "${deviceinfo_dtb:-}" ] && [ -s "$target_dtb" ]; then
-	if ! grep -aqF "LG V30" "$img"; then
-		fail "appended DTB in $img lacks 'LG V30' model string"
-	fi
-	dtb_model=$(grep -ao 'LG V30[^[:cntrl:]]*' "$target_dtb" 2>/dev/null | head -n 1 || true)
-	[ -n "$dtb_model" ] ||
-		fail "cannot extract 'LG V30' model string from $target_dtb"
-	model=$dtb_model
-elif [ -r /proc/device-tree/model ]; then
-	dt_model=$(tr -d '\000' </proc/device-tree/model)
-	[ -n "$dt_model" ] || fail "/proc/device-tree/model is empty"
-	model=$dt_model
-else
-	fail "neither $target_dtb nor /proc/device-tree/model is available"
-fi
-grep -aqF "$model" "$img" ||
-	fail "appended DTB in $img does not match target model '$model'"
+[ -n "${deviceinfo_dtb:-}" ] || fail "deviceinfo_dtb is empty"
+target_dtb="/boot/dtbs/${deviceinfo_dtb}.dtb"
+[ -s "$target_dtb" ] || fail "configured target DTB $target_dtb is missing"
+dtb_model=$(grep -ao 'LG V30[^[:cntrl:]]*' "$target_dtb" 2>/dev/null | head -n 1 || true)
+[ -n "$dtb_model" ] || fail "cannot extract 'LG V30' model string from $target_dtb"
+model=$dtb_model
+# Inspect strictly the kernel+appended-DTB slice inside boot.img (offset page, length ksz)
+# using page-sized dd blocks (fast) + grep without -q (avoids SIGPIPE).
+dd if="$img" bs="$page" skip=1 status=none 2>/dev/null | head -c "$ksz" | grep -aF "$model" >/dev/null ||
+	fail "kernel+DTB payload in $img does not contain target DTB model '$model'"
 
 cmd=$(dd if="$img" bs=64 skip=1 count=8 2>/dev/null | tr -d '\000')
 for key in pmos_boot_uuid pmos_root_uuid; do

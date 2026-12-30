@@ -12,6 +12,19 @@ fail() {
 	exit 1
 }
 
+is_internal_ufs_node() {
+	node_real=$(readlink -f "$1" 2>/dev/null) || return 1
+	case "$node_real" in
+		/dev/sd[a-z]|/dev/sd[a-z][0-9]*) ;;
+		*) return 1 ;;
+	esac
+	sys_link=$(readlink -f "/sys/class/block/$(basename "$node_real")" 2>/dev/null) || return 1
+	case "$sys_link" in
+		*.ufshc/*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
 [ -f /usr/share/misc/source_deviceinfo ] || exit 0
 # shellcheck disable=SC1091
 . /usr/share/misc/source_deviceinfo
@@ -22,16 +35,23 @@ here=$(stat -c %d:%i / 2>/dev/null || echo x)
 init=$(stat -c %d:%i /proc/1/root/. 2>/dev/null || echo y)
 [ "$here" = "$init" ] || exit 0
 
-[ "${deviceinfo_codename:-}" = "lg-joan" ] ||
-	fail "unsupported deviceinfo_codename '${deviceinfo_codename:-}' (expected lg-joan)"
+case "${deviceinfo_codename:-}" in
+	lg-joan|lg-joan-us998) ;;
+	*) fail "unsupported deviceinfo_codename '${deviceinfo_codename:-}' (expected lg-joan or lg-joan-us998)" ;;
+esac
 
 root_src=$(findmnt -no SOURCE / 2>/dev/null) && [ -n "$root_src" ] ||
 	fail "cannot determine root mount source via findmnt"
-case "$root_src" in
-	/dev/mmcblk*)
-		fail "root filesystem is on microSD ($root_src); refusing to overwrite internal UFS boot partition"
-		;;
-esac
+[ -b "$root_src" ] ||
+	fail "root mount source '$root_src' is not a block device"
+root_chain=$(lsblk -snpo KNAME "$root_src" 2>/dev/null) && [ -n "$root_chain" ] ||
+	fail "cannot resolve block parent chain for root filesystem ($root_src)"
+if printf '%s\n' "$root_chain" | grep -Eq '^/dev/mmcblk'; then
+	fail "root filesystem ($root_src) resides on microSD; refusing to overwrite internal UFS boot partition"
+fi
+root_top=$(printf '%s\n' "$root_chain" | tail -n 1)
+is_internal_ufs_node "$root_top" ||
+	fail "root filesystem top-level device '$root_top' is not backed by MSM8998 internal UFS (*.ufshc)"
 
 d=/var/lib/joan-ota
 part=${deviceinfo_flash_fastboot_partition_kernel:-boot}
@@ -44,6 +64,8 @@ grep -Eq '^UUID=[0-9a-fA-F-]+[[:space:]]+/boot[[:space:]]' /etc/fstab ||
 	fail "/etc/fstab: /boot entry lacks UUID= (pmos_boot_uuid would be omitted)"
 
 bp=$(findfs "PARTLABEL=$part") || fail "PARTLABEL=$part not found"
+is_internal_ufs_node "$bp" ||
+	fail "$bp does not resolve to an internal MSM8998 UFS SCSI partition (*.ufshc)"
 [ "$(lsblk -bno SIZE "$bp")" = 41943040 ] ||
 	fail "$bp does not match expected LG V30 boot partition size (41943040 B)"
 

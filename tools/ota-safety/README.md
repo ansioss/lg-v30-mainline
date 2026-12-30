@@ -9,24 +9,27 @@ kernel upgrades.
 
 > [!IMPORTANT]
 > **Supported Variant Scope:** This harness targets internal UFS installations
-> of **`device-lg-joan`** (`H930`, `US998`) only. It refuses to overwrite
-> internal UFS `boot` when `/` is mounted from a microSD card (`/dev/mmcblk*`)
-> and does not run on **`device-lg-joan-h932`** (`laf` boot layout).
+> of **`device-lg-joan`** (`H930`, `H930DS`) and **`device-lg-joan-us998`**
+> (`US998`, WTF-unlocked North American variants). It positively verifies that
+> both `/` and `PARTLABEL=boot` reside on MSM8998 internal UFS (`*.ufshc`),
+> refuses to overwrite `boot` when `/` is mounted from a microSD card
+> (`/dev/mmcblk*`) or unknown mapper, and does not run on **`device-lg-joan-h932`**
+> (`laf` boot layout).
 
 ## Components
 
 1. **`10-joan-preflight`** (`/etc/boot-deploy/hooks/10-joan-preflight`):
-   Aborts `boot-deploy` before creating or flashing `boot.img` unless `/` is on
-   internal UFS (not `/dev/mmcblk*`), `/boot` is mounted, `/etc/fstab` carries
-   explicit `UUID=` entries for `/` and `/boot`,
+   Aborts `boot-deploy` before creating or flashing `boot.img` unless `/` and
+   `PARTLABEL=boot` are backed by internal UFS (`*.ufshc`), `/boot` is mounted,
+   `/etc/fstab` carries explicit `UUID=` entries for `/` and `/boot`,
    `/var/lib/joan-ota/boot-good.img` exists with valid `ANDROID!` magic, and
    battery state of charge is `>= 30 %`.
 2. **`joan-ota-verify`** (`/usr/local/sbin/joan-ota-verify`):
    Verifies after `apk add` completes (failing closed if `apk` is still running)
    and before rebooting that `/boot/boot.img` fits LG `aboot`'s `32,108,544 B`
-   ceiling, embeds the configured target `deviceinfo_dtb` model string and live
-   `pmos_boot_uuid`/`pmos_root_uuid`, and matches `PARTLABEL=boot` byte-for-byte
-   via `sha256sum`.
+   ceiling, embeds the configured target `deviceinfo_dtb` model string inside
+   the kernel+DTB payload slice and live `pmos_boot_uuid`/`pmos_root_uuid`, and
+   matches `PARTLABEL=boot` byte-for-byte via `sha256sum`.
 3. **`joan-ota-bootcount` + `joan-ota-deadman` (+ optional `joan-ota-audio-try`)**:
    While `/var/lib/joan-ota/armed` exists, `joan-ota-bootcount` blacklists the
    three audio modules (`snd_soc_es9218p`, `snd_soc_sdm845`, `snd_soc_wcd934x`)
@@ -55,23 +58,33 @@ sudo systemctl enable joan-ota-deadman.service joan-ota-bootcount.service joan-o
 ## Wireless Upgrade Workflow
 
 ```sh
-# 1. Snapshot the running confirmed boot.img (and matching /lib/modules tarball)
-#    and upgrade packages synchronously inside a transient systemd unit:
-sudo cp -f /boot/boot.img /var/lib/joan-ota/boot-good.img
-sudo tar -czf /var/lib/joan-ota/modules-good.tar.gz -C / lib/modules/"$(uname -r)"
-sudo systemd-run --wait --collect --unit=joan-apk-ota apk add --allow-untrusted \
-    /tmp/joan-ota/linux-lg-joan-*.apk \
-    /tmp/joan-ota/alsa-ucm-conf-lg-joan-*.apk \
-    /tmp/joan-ota/device-lg-joan-*.apk
+# 1. Stage SHA-256-verified single-revision APKs in a root-owned 0700 directory,
+#    snapshot confirmed boot.img + modules, upgrade, verify, arm & reboot atomically:
+(
+  set -eu
+  DEV_PKG=device-lg-joan-1-r44.apk   # or device-lg-joan-us998-1-r1.apk on US998
+  sudo install -d -m 0700 -o root -g root /var/cache/joan-ota
+  sudo sh -c 'cd /var/cache/joan-ota && sha256sum -c SHA256SUMS'
+  sudo cp -f /boot/boot.img /var/lib/joan-ota/boot-good.img
+  sudo tar -czf /var/lib/joan-ota/modules-good.tar.gz -C / lib/modules/"$(uname -r)"
+  sudo systemd-run --wait --collect --unit=joan-apk-ota apk add --allow-untrusted \
+      /var/cache/joan-ota/linux-lg-joan-7.3.0-r5.apk \
+      /var/cache/joan-ota/alsa-ucm-conf-lg-joan-1.0-r22.apk \
+      /var/cache/joan-ota/device-lg-joan-common-1-r44.apk \
+      "/var/cache/joan-ota/$DEV_PKG" \
+      /var/cache/joan-ota/device-lg-joan-plasma-mobile-1-r44.apk
+  sudo /usr/local/sbin/joan-ota-verify /boot/boot.img
+  sudo rm -f /var/lib/joan-ota/boots
+  sudo touch /var/lib/joan-ota/armed
+  sudo test -e /var/lib/joan-ota/armed
+  sync
+  sudo systemd-run --unit=joan-do-reboot --on-active=1s systemctl reboot
+)
+```
 
-# 2. Verify flashed boot partition matches live UUIDs, target DTB model, and /boot/boot.img:
-sudo /usr/local/sbin/joan-ota-verify /boot/boot.img
+After reconnecting over Wi-Fi SSH on the newly booted kernel, disarm rollback:
 
-# 3. Arm dead-man rollback and trigger a clean detached reboot over Wi-Fi SSH:
-sudo rm -f /var/lib/joan-ota/boots && sudo touch /var/lib/joan-ota/armed && sync
-sudo systemd-run --unit=joan-do-reboot --on-active=1s systemctl reboot
-
-# 4. After reconnecting over Wi-Fi SSH on the new kernel, disarm rollback:
+```sh
 sudo rm -f /var/lib/joan-ota/armed /var/lib/joan-ota/boots \
            /etc/modprobe.d/joan-ota-audio-hold.conf
 ```
