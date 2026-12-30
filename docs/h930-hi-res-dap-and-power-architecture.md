@@ -20,7 +20,7 @@ In `sound/soc/codecs/es9218p.c`, clock gearing and oversampling filter bandwidth
 
 | Sample Rate (`fs`) | Driver Writes `Reg #29` (default `Full M/1`) | `Reg #07` (default filter `5`: Apodizing Fast Roll-Off 2) | Notes & `Reg #64` (`0x40`) Lock Readback |
 |---|---|---|---|
-| `44.1 – 192 kHz` | `0x00` (`Full 45.1584 MHz M/1`, or `0x06` in `'Auto'`) | `0xa0` (`5 << 5`, `OSF` active, `Reg #44 = 0x00`, unmuted) | Full `45.1584 MHz` master clock + `-0.5 dB` master trim (`idx = 39`); `DAC DPLL Lock = 1` & `DAC Measured Rate mHz` exposed in ALSA |
+| `44.1 – 192 kHz` | `0x00` (`Full 45.1584 MHz M/1`, or `0x06` in `'Auto'`) | `0xa0` (`5 << 5`, `OSF` active, `Reg #44 = 0x00`, unmuted) | Full `45.1584 MHz` master clock, **`Reg #12 = 0x2a` (`DPLL BW = 2`, `< 1 ppm` `dpll_num` rate span)**, `-2.75 dB` pre-OSF 32-bit float default stream headroom; `DAC DPLL Lock = 1` & `DAC Measured Rate mHz` exposed in ALSA |
 | `352.8 / 384 kHz` | `0x00` (auto-gear off → full `M/1` `45.1584 MHz`) | `0xa8` (`0xa0 \| BIT(3)` `bypass_osf`) | `OSF` bypass (`BIT(3)`) requires only `CLK > 24 × fs`; `Reg #64 (0x40) = 0xd1` (`DPLL_LOCKED`) |
 
 *(Full `45.1584 MHz (M/1)` (`Reg #29 = 0x00`) is the default; users can optionally switch between `'Full 45.1584 MHz (M/1)'` and `'Auto (M/1..M/4)'` via the `'DAC Clock Gear'` ALSA control.)*
@@ -46,7 +46,10 @@ The LG V30 analog jack path pairs `WCD9340` Multi-Button Headset Control (`MBHC`
 | **Aux Line-Out (`AUX`)** | `>= 800 Ω` line receiver | `0x02` (`HiFi1`) | `0x78` / `0x4f` | `0x46` (`-6.0 dB`) | L/R `18 01 11 fe` | `1.0 Vrms - 6 dB ≈ 0.50 Vrms` |
 
 - **Analog Volume Clamping & Pop-Free Restaging:** On fresh headphone insertion in `'Auto'` mode, `es9218p` clamps `ANALOG_VOL_CTRL` (`Reg #03`) down to the newly detected tier's safe default attenuation (`-14 dB` for IEMs, `-6 dB` for AUX) if a hotter analog gain was previously set, while `joan.conf` initializes digital `Headphone Playback Volume` at `195` (`-30 dB`) on boot. Transitions between `HiFi1` and `HiFi2` restage the charge pump through `es9218p_amp_power_down()` / Low Power Bypass so `+14 dB` rail jumps never hit a live output stage.
-- **ALSA UCM2 & PipeWire Routing:** `alsa-ucm-conf-lg-joan` (`1.0-r21`) resets `'Headphone Gain Profile'` to `'Auto'` on verb activation (`UCM` `PlaybackPriority` `300` vs `200`; WirePlumber `priority.session` `1100` for `Hi-Fi DAC` vs `1050` for `WCD9340` `Headphones` in `56-joan-hifi-headphones.conf`). `50-joan-hires-dap.conf` enables lossless PipeWire clock switching across `44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 / 384 kHz`.
+- **ALSA UCM2, Pre-OSF Float Headroom & Low-Jitter DPLL (`alsa-ucm-conf-lg-joan 1.0-r22`, `es9218p.c`):**
+  - On MSM8998, LPASS derives `44.1 kHz` `64·fs` BCLK (`2.8224 MHz`) from the `19.2 MHz` SoC XO via a fractional `M/N:D` divider (`1000/147`), inducing `61.3 ppm` (`2.70 Hz`) `dpll_num` modulation at LG's wide default `DPLL Bandwidth = 8` (`Reg #12 = 0x8a`). Tightening default `DPLL Bandwidth` to **`2` (`Reg #12 = 0x2a`)** reduces measured ASRC rate variation `64×` to **`< 1 ppm` (`0.042 Hz`)** against the local `45.1584 MHz` crystal.
+  - Per the ES9218P functional pipeline (*Datasheet v1.8, Fig. 3*), the `8× Oversampling FIR Filter` precedes internal `Volume Control` and `Master Trim`, so `0.00 dBFS` brickwall-mastered streams can clip intersample Gibbs peaks inside the `8×` FIR before hardware attenuation applies. `56-joan-hifi-headphones.conf` sets `node.stream.default-playback-volume = 0.729` (`-2.75 dB` in 32-bit IEEE float prior to `S32_LE` packing, with `state.default-volume = "1.0"` on role loopbacks and one-time user `stream-properties` migration in `joan-dap-ctl`), preserving `> 141 dB` 24-bit dynamic range while preventing typical intersample FIR saturation.
+  - `50-joan-hires-dap.conf` enables lossless PipeWire clock switching across `44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 / 384 kHz`, while `q6asm-dai.c` / `q6asm.c` unwind failed format-block opens and reset `queue_ptr` / `dsp_buf` / `hw_ptr` on stream re-prepare.
 
 ---
 
@@ -71,19 +74,22 @@ Earlier mainline kernels ran internal UFS 2.1 (`4096 B` logical sectors) at `~82
   LG's bootloader hands off to Linux with the APSS hardware watchdog already running (`30 s` default timeout); `qcom-wdt` stops the counter across `suspend` and restarts/pets it on `resume`.
 - **Opt-In `system-pc` DT Idle State & `vMPM` `noirq` Arming (`Documentation/devicetree/bindings/cpu/idle-states.yaml`, `dt_idle_states.c`, `irq-qcom-mpm.c`, `msm8998.dtsi`, `msm8998-lg-joan.dts`):**
   Schema-documents and honors `idle-state-disabled-by-default` (`CPUIDLE_FLAG_OFF`) on the cluster `system-pc` state, arms `vMPM` over `noirq` system sleep when no `genpd` is attached, switches `GCC`/`GPUCC`/`MMCC`/`CPUfreq` XO references to `RPM_SMD_XO_A_CLK_SRC` (active-only), and enables `DRMS` load switching on `PM8998 L1/L2/L12/L13/L24`.
-- **Fast `FTS3670` Screen Wake (`drivers/input/touchscreen/stmfts.c`):**
-  Skips redundant per-wake `FTS3670` factory CX auto-tune, force calibration, and repeat identity reads (`~600 ms` saved inside `drm_panel_prepare()`), tracks `SLEEP_IN`/`SLEEP_OUT` state cleanly, bounds multi-touch slot IDs, and drains the event FIFO past status/debug frames.
-- **IPA v3.1 Symmetric Endpoint Suspend & Rollback (`drivers/net/ipa/`):**
-  Stops active GSI channels across system sleep on IPA v3.1 (`200 ms` stop timeout) and performs per-endpoint unwind (restoring RX replenish and resuming only channels that actually stopped) before returning `-EBUSY` if a channel fails to stop.
-- **WCN3990 Wi-Fi WoWLAN & Regional Variant DTBs (`ath10k_snoc`, `msm8998-lg-joan-{h930,h932,us998}.dts`):**
-  Ships dedicated `msm8998-lg-joan-h930.dtb`, `msm8998-lg-joan-h932.dtb`, and `msm8998-lg-joan-us998.dtb` carrying `qcom,calibration-variant` strings `LG_joan_h930`, `LG_joan_h932`, and `LG_joan_us998`, balanced WoWLAN wakeup IRQ depth tracking, best-effort `wake-on-wlan=magic` (`joan-wowlan-sleep`), and configurable active-playback suspend inhibition (`joan-audio-inhibit`, `joan-suspend-audio-check`).
+- **Fast `FTS3670` Screen Wake, 10nm DSI PLL Fix & USB-C DisplayPort (`stmfts.c`, `dsi_phy_10nm.c`, `panel-lg-sw43402.c`, `phy-qcom-qmp-usbc.c`):**
+  - Skips redundant per-wake `FTS3670` factory CX auto-tune (`~600 ms` saved) and omits `INPUT_MT_DROP_UNUSED` on delta-event FIFOs so stationary multi-touch fingers never drop.
+  - Fixes a `2.0×` 10nm DSI0 PLL VCO overclock (`2.738 GHz` → true `1.369 GHz`), adds `SW43402` QHD (`1440×2880`) and FHD (`1080×2160`) DSC SCR1 modes, and completes MSM8998 USB-C DisplayPort Alt-Mode (`VDO = 0x0c46`) with runtime USB3↔DP QMP PHY switching.
+- **IPA v3.1 Symmetric Endpoint Suspend & Bounded ISR (`drivers/net/ipa/`):**
+  Stops active GSI channels across system sleep on IPA v3.1 (`200 ms` stop timeout), clears `ENDP_SUSPEND` unconditionally on failed resume, bounds ISR storm loops, and performs per-endpoint unwind before returning `-EBUSY`.
+- **WCN3990 Wi-Fi WoWLAN, EAPOL Rekey & Regional Variant DTBs (`ath10k_snoc`, `msm8998-lg-joan-{h930,h930ds,h932,us998}.dts`):**
+  Ships dedicated `-h930`, `-h930ds` (Dual-SIM model ID), `-h932`, and `-us998` DTBs carrying `qcom,calibration-variant` strings, automatic 5 GHz country-code provisioning (`joan-regdomain`), balanced WoWLAN wakeup IRQ depth tracking, Ethernet-decap pattern copy + narrow `0x888e` EAPOL GTK-rekey wakeup across `s2idle` (when `disconnect`, `magic_pkt`, or `any` WoWLAN is active and a pattern slot is free), and clean Wi-Fi/remoteproc teardown before reboot/poweroff (`joan-qcom-shutdown`).
+- **Android-Style Runtime & Screen-Off Efficiency (`60-joan-ram.conf`, `joan-touch-boostd`, `joan-audio-inhibit`):**
+  Sets `kernel.sched_util_clamp_min_rt_default = 0` so PipeWire/KWin real-time threads do not clamp `schedutil` to `100 %` max frequency (`~95 %` `300 MHz` residency measured during screen-off `2.0 Vrms` Quad-DAC streaming), replaces timer polling with `inotify` (`/dev/snd`) and `NETLINK_KOBJECT_UEVENT` (`backlight`/`drm`), caps Gold cores to `806.4 MHz` while blanked, and freezes non-audio background `app-*` cgroups (`cgroup.freeze = 1`, thawing in `< 1 ms` on Power-key wake).
 
 ### 3.2 BC1.2 Charger Current Clamping, 80 % Wall-Power Bypass & SIM-less DAP Mode
 
 - **Fail-Safe BC1.2 Input Current Limit (`drivers/power/supply/qcom_smbx.c` & `pmi8998_fg.c`):**
   Drops USB `ICL` immediately to `<= 500 mA` (`SDP` ceiling / board limit / user limit) on plug edges and prior to pending `APSD` retries (`-EAGAIN`), elevates to `1.5 A` (`CDP`) or `1.8 A` (`DCP` via `qcom,usb-icl-ua`; measured `+1.69 A` live on `LG-H930`) strictly after re-verified `APSD` completion under `set_lock`, and defers fuel-gauge registration until required channels are ready.
-- **80 % Battery Longevity & Wall-Power Bypass (`joan-charge-limit`):**
-  Monitors `qcom-battery` while awake (`udev` events + `120 s` timer + pre-sleep hook at `>= 75 %` on USB; `80 %` stop / `75 %` resume hysteresis in `/etc/joan-dap.conf`) and writes `inhibit-charge` / `auto` to `pmi8998-charger/charge_behaviour`, dropping cell current to `~0 mA` during stationary wall-powered listening.
+- **80 % Battery Longevity, Wall-Power Bypass & Event-Driven Qi Wireless Charging (`idtp9223`, `pmi8998_fg`, `qcom_smbx`, `joan-charge-limit`):**
+  Exposes writable `charge_control_{start,end}_threshold` on `qcom-battery` for KDE Plasma Mobile's native Charge Limit slider alongside `joan-charge-limit` (`80 %` `inhibit-charge` wall-power bypass, `~0 mA` cell current). Adds the event-driven `IDTP9223` Qi wireless power receiver driver (`0-0061` on `i2c@c175000` + `PMI8998` `DCIN` / `dc-plugin` wake IRQ) engineered with **zero periodic idle I2C polling** off-pad (probing only on boot, `DCIN`/charger notifications, or Qi pad IRQ) so the shared `ES9218P` Quad-DAC bus stays quiet during normal playback.
 - **Dedicated DAP Service Profile (`joan-dap-profile`):**
   Provides an `enable|disable|status` CLI that masks or unmasks cellular userspace daemons (`ModemManager`, `81voltd`, `joan-imsd`, `clatd`, `joan-clat-retry`) and optional `venus_{core,dec,enc}` module autoloading on Wi-Fi-only DAP setups without affecting Wi-Fi or Bluetooth.
 

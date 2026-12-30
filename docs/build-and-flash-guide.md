@@ -8,11 +8,12 @@ This guide covers building Nura (`postmarketOS`) images and Mainline Linux `7.3.
 
 | `pmbootstrap` Device | Target Hardware | Default DTB | Firmware Package |
 |---|---|---|---|
-| `lg-joan` | `LG-H930` (EU), `US998`, `H932PR`, and other non-H932 models | `qcom/msm8998-lg-joan-h930` | `firmware-lg-joan-h930` |
+| `lg-joan` | European/Global `LG-H930`, `H930DS` (V30+ Dual-SIM), `H930G`/`H930D` | `qcom/msm8998-lg-joan-h930` (`-h930ds` selectable) | `firmware-lg-joan-h930` |
+| `lg-joan-us998` | North American `US998` and WTF-crossflashed `H931`/`H933`/`VS996`/`LS998`/`AS998` | `qcom/msm8998-lg-joan-us998` | `firmware-lg-joan-h930` |
 | `lg-joan-h932` | Exact T-Mobile `LG-H932` only (distinct secure-boot signing keys) | `qcom/msm8998-lg-joan-h932` | `firmware-lg-joan-h932` |
 
 > [!NOTE]
-> `linux-lg-joan` (`>= 7.3.0-r4`) installs all four Device Trees under `/boot/dtbs/qcom/`: `msm8998-lg-joan.dtb`, `msm8998-lg-joan-h930.dtb` (`LG_joan_h930`), `msm8998-lg-joan-h932.dtb` (`LG_joan_h932`), and `msm8998-lg-joan-us998.dtb` (`LG_joan_us998`). `device-lg-joan` (`1-r43`) defaults `deviceinfo_dtb` to `qcom/msm8998-lg-joan-h930` and leaves `deviceinfo_flash_kernel_on_update` unset by default so microSD builds never overwrite internal UFS `boot` accidentally. Note that the default packaged `firmware-lg-joan` ships a generic `ath10k` `board.bin`, so `ath10k` uses the variant tag only when a multi-variant `board-2.bin` is provided in `/lib/firmware/updates/ath10k/WCN3990/hw1.0/`; `US998` users can select `deviceinfo_dtb="qcom/msm8998-lg-joan-us998"` in `/etc/deviceinfo` before running `boot-deploy`.
+> `linux-lg-joan` (`>= 7.3.0-r5`) installs all five Device Trees under `/boot/dtbs/qcom/`: `msm8998-lg-joan.dtb`, `msm8998-lg-joan-h930.dtb` (`LG_joan_h930`), `msm8998-lg-joan-h930ds.dtb` (Dual-SIM model ID), `msm8998-lg-joan-h932.dtb` (`LG_joan_h932`), and `msm8998-lg-joan-us998.dtb` (`LG_joan_us998`). All three device packages share `device-lg-joan-common` (`1-r44`) and leave `deviceinfo_flash_kernel_on_update` unset by default so microSD builds never overwrite internal UFS `boot` accidentally. On a running device, `sudo joan-select-variant {h930|h930ds|us998|h932}` (or the **Quad-DAC & Hardware** app) switches `deviceinfo_dtb` in place.
 
 ---
 
@@ -35,7 +36,7 @@ pmbootstrap config aports "$PWD/pmaports-lg-joan"
 
 During `pmbootstrap init`, choose:
 - **Vendor:** `lg`
-- **Codename:** `joan` (for `H930` / `US998` / `H932PR`) or `joan-h932` (for exact T-Mobile `H932`)
+- **Codename:** `joan` (`H930` / `H930DS`), `joan-us998` (`US998` / WTF-crossflashed models), or `joan-h932` (exact T-Mobile `H932`)
 - **User interface:** `plasma-mobile` (recommended, with `systemd` enabled) or `phosh` (`systemd`)
 
 ### 2.2 Internal UFS 2.1 Build (`4096 B` Logical Sectors)
@@ -60,7 +61,25 @@ pmbootstrap install --no-split --sector-size 512
 # Output: <pmbootstrap-work>/chroot_native/home/pmos/rootfs/lg-joan.img
 ```
 
-Write `lg-joan.img` to the microSD card (`dd of=/dev/sdX bs=4M conv=fsync`) and boot `boot.img` either tethered via `fastboot boot boot.img` (`H930` / `US998`) or from `laf` (after backing up `laf` and `lafbak`).
+Write `lg-joan.img` to the microSD card and flash `boot.img` (note: on LG's `joan` `ABL` bootloader, `fastboot boot` reports `OKAY` as a no-op and boots the flashed `boot` partition, so back up your current `boot` image first!):
+
+### 2.4 Coming from LineageOS (20–23): Zero-Risk microSD Dual-Boot & Treble-GPT UFS Helper (`tools/flash-joan.sh`)
+
+Most LG V30 devices today arrive from LineageOS (`20`/`21`/`22`/`23`) with a **Treble-repartitioned GPT** (extra `vendor` partition shifting `/dev/sdaXX` numbers) or an older Oreo `US99820a` unlock baseband:
+
+- **Partition-number independence:** Images mount `/boot` and `/` strictly by filesystem `UUID` / `LABEL` (`pmOS_boot`, `pmOS_root`), so Treble-repartitioned UFS layouts work out of the box without reverting to stock KDZ GPT.
+- **Android 9 Pie baseband prerequisite:** Mainline `7.3` expects LG's Android 9 Pie firmware stack (`30b`/`30c`/`30q`/`31a` `xbl`, `tz`, `hyp`, `pmic`, `modem` with `adsp`, `cdsp`, `slpi_v2`, `venus`, `ipa_fws`). Run `joan-check-bootloader` once booted (or verify your Pie modem/TZ stack in TWRP before flashing). When packaged firmware is absent, `joan-extract-modem-fw.service` automatically populates `/lib/firmware/updates/qcom/msm8998/joan/` (plus top-level `wlanmdsp.mbn`, `ipa_fws.*`, and `qcom/a540_zap.*` symlinks) from the device's internal UFS `PARTLABEL=modem` (`modem_a`) partition on first boot.
+- **Automated host helper (`tools/flash-joan.sh`):**
+  ```sh
+  # Option A — microSD Dual-Boot (leaves LineageOS system/vendor/cache/userdata untouched;
+  #            verifies your LineageOS boot backup and flashes boot.img so you can switch back
+  #            anytime via: fastboot flash boot ./boot-los.img):
+  ./tools/flash-joan.sh --mode sdcard --sdcard /dev/sdX --boot-backup ./boot-los.img --flash-boot
+
+  # Option B — Permanent internal UFS 2.1 install (verifies ANDROID! header <= 32,108,544 B and
+  #            ext4 UUIDs, then flashes cache -> userdata -> boot by partition name, Treble-GPT safe):
+  ./tools/flash-joan.sh --mode ufs --variant h930   # or h930ds / us998 / h932
+  ```
 
 > [!WARNING]
 > If building `--android-recovery-zip`, always run `pmbootstrap zap` first so the chroot does not carry stale disk-image `UUID=` entries into the recovery zip's `/etc/fstab` or kernel command line.
@@ -98,35 +117,51 @@ Instead, install [`tools/ota-safety/`](../tools/ota-safety/README.md) once on th
 grep -q '^deviceinfo_flash_kernel_on_update="true"' /etc/deviceinfo || \
     echo 'deviceinfo_flash_kernel_on_update="true"' | sudo tee -a /etc/deviceinfo
 
-# 1. Back up the running confirmed boot.img + modules and upgrade synchronously:
-sudo cp -f /boot/boot.img /var/lib/joan-ota/boot-good.img
-sudo tar -czf /var/lib/joan-ota/modules-good.tar.gz -C / lib/modules/"$(uname -r)"
-sudo systemd-run --wait --collect --unit=joan-apk-ota apk add --allow-untrusted \
-    /tmp/joan-ota/linux-lg-joan-*.apk \
-    /tmp/joan-ota/alsa-ucm-conf-lg-joan-*.apk \
-    /tmp/joan-ota/device-lg-joan-*.apk
+# 1. Stage SHA-256-verified APKs in a root-owned 0700 directory (use device-lg-joan-1-r44.apk
+#    on H930/H930DS or device-lg-joan-us998-1-r1.apk on US998), upgrade, verify, arm & reboot:
+(
+  set -eu
+  DEV_PKG=device-lg-joan-1-r44.apk   # or device-lg-joan-us998-1-r1.apk on US998
+  sudo install -d -m 0700 -o root -g root /var/cache/joan-ota
+  sudo sh -c 'cd /var/cache/joan-ota && sha256sum -c SHA256SUMS'
+  sudo cp -f /boot/boot.img /var/lib/joan-ota/boot-good.img
+  sudo tar -czf /var/lib/joan-ota/modules-good.tar.gz -C / lib/modules/"$(uname -r)"
+  sudo systemd-run --wait --collect --unit=joan-apk-ota apk add --allow-untrusted \
+      /var/cache/joan-ota/linux-lg-joan-7.3.0-r5.apk \
+      /var/cache/joan-ota/alsa-ucm-conf-lg-joan-1.0-r22.apk \
+      /var/cache/joan-ota/device-lg-joan-common-1-r44.apk \
+      "/var/cache/joan-ota/$DEV_PKG" \
+      /var/cache/joan-ota/device-lg-joan-plasma-mobile-1-r44.apk
+  sudo /usr/local/sbin/joan-ota-verify /boot/boot.img
+  sudo rm -f /var/lib/joan-ota/boots
+  sudo touch /var/lib/joan-ota/armed
+  sudo test -e /var/lib/joan-ota/armed
+  sync
+  sudo systemd-run --unit=joan-do-reboot --on-active=1s systemctl reboot
+)
+```
 
-# 2. Verify Android boot header, size (<= 32,108,544 B), target DTB model, live UUIDs, and /dev/sde1 SHA-256:
-sudo /usr/local/sbin/joan-ota-verify /boot/boot.img
+After reconnecting over Wi-Fi SSH on the newly booted kernel, disarm the rollback timer:
 
-# 3. Arm the 600 s dead-man rollback and trigger a clean detached reboot over Wi-Fi SSH:
-sudo rm -f /var/lib/joan-ota/boots && sudo touch /var/lib/joan-ota/armed && sync
-sudo systemd-run --unit=joan-do-reboot --on-active=1s systemctl reboot
-
-# 4. After reconnecting over Wi-Fi SSH on the new kernel, disarm the rollback timer:
+```sh
 sudo rm -f /var/lib/joan-ota/armed /var/lib/joan-ota/boots /etc/modprobe.d/joan-ota-audio-hold.conf
 ```
 
 ---
 
-## 5. Hi-Res DAP Runtime Controls (`device-lg-joan`)
+## 5. Hi-Res DAP & Hardware Runtime Controls (`device-lg-joan-common` & `-plasma-mobile`)
 
-- **Quad-DAC Gain Profile & Telemetry (ALSA Mixer):**
-  - Default on session startup (`es9218p` driver defaults + `joan.conf` `BootSequence`, with `HiFi.conf` resetting `'Headphone Gain Profile'` to `'Auto'`): `'Auto'` (`< 60 Ω` → `HiFi1` `-14 dB` default, `60–799 Ω` → `HiFi2` `2.0 Vrms`, `>= 800 Ω` → `AUX` `-6 dB` default), `Full 45.1584 MHz (M/1)` clock gear, `Apodizing Fast Roll-Off 2`, and `-0.5 dB` master trim (`39`).
-  - Manual override when needed (e.g. low-sensitivity planar IEMs; automatically resets to `'Auto'` on headphone unplug):
+- **Kirigami 6 GUI (`Quad-DAC & Hardware` / `joan-dap-settings`) & Backend CLI (`joan-dap-ctl`):**
+  - On KDE Plasma Mobile, launch **Quad-DAC & Hardware** from the app drawer (timer-paused when inactive) to view live headphone impedance (`Ω`), sample rate (`kHz`), `DPLL Lock (BW 2)`, battery/USB/Qi telemetry, and configure all 8 ESS digital filters, `Auto / 1 Vrms / 2 Vrms` gain, `Full 45.1584 MHz (M/1)` clock gear, `HPAHiQ`, `80 / 85 / 90 / 100 %` charge presets or wall-power bypass (`40–100 %` via CLI), LockScreen swipe/PIN, `2 / 4 / 5 %` volume step, 5 GHz Wi-Fi country code, SIM-less DAP mode, and `H930 / H930DS / US998 / H932` DTB variant.
+  - Persistent preferences live in `/etc/joan-dap.conf` and are restored on session startup by `joan-dap-restore.service` (`joan-dap-ctl status --json` / `sudo joan-dap-ctl set-dac ...`).
+- **Quad-DAC Gain Profile, Low-Jitter DPLL & Pre-OSF Headroom:**
+  - Default on startup: `'Auto'` (`< 60 Ω` → `HiFi1` `-14 dB`, `60–799 Ω` → **`HiFi2` `2.0 Vrms`**, `>= 800 Ω` → `AUX` `-6 dB`), `Full 45.1584 MHz (M/1)` clock gear, tight **`DAC DPLL Bandwidth = 2` (`Reg #12 = 0x2a`, `< 1 ppm` `dpll_num` rate variation at `44.1 kHz`)**, `Apodizing Fast Roll-Off 2`, and `-2.75 dB` (`0.729`) default 32-bit IEEE float stream headroom upstream of the `ES9218P`'s `8×` FIR stage.
+  - Manual override when needed (forced `High Impedance (2Vrms)` resets to `'Auto'` on headphone unplug):
     `amixer -c 0 cset name='Headphone Gain Profile' 'High Impedance (2Vrms)'`
   - Live lock & rate readback:
     `amixer -c 0 cget name='DAC DPLL Lock'` and `amixer -c 0 cget name='DAC Measured Rate mHz'`
+- **Automatic 5 GHz Wi-Fi Regulatory Domain (`joan-regdomain`):**
+  - `joan-regdomain.service` sets the kernel 802.11 country code from `WIFI_REGDOM` in `/etc/joan-dap.conf` (or automatically from `/etc/localtime` when `WIFI_REGDOM=AUTO`, e.g. `Europe/Berlin` → `DE`), unlocking regional 5 GHz DFS/VHT80 channels without hardcoding a country.
 - **KDE Plasma Mobile Lockscreen Mode (`joan-lock-mode`):**
   - `sudo joan-lock-mode {swipe|pin|status}` toggles between gesture-only swipe unlock (`nopasswdlogin` PAM group, while keeping the user's `sudo`/SSH password intact) and full PIN/password authentication with lazy keypad loading.
 - **Battery Charge Thresholds & 80 % Wall-Power Bypass (`pmi8998_fg` + `joan-charge-limit`):**

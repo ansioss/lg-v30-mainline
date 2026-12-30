@@ -1,129 +1,145 @@
-# LG V30 (`lg-joan`) — Mainline Linux 7.3 & Hi-Res Quad-DAC DAP Port
+# LG V30 (`lg-joan`) — Mainline Linux 7.3 & Hi-Res Quad-DAC OS
 
 [![Status](https://img.shields.io/badge/Status-Development_Preview_(Source--Only)-F59E0B)](#project-status)
-[![Kernel](https://img.shields.io/badge/Linux-7.3.0--r4_Mainline-FCC624?logo=linux&logoColor=black)](https://github.com/ansioss/linux-lg-joan)
+[![Kernel](https://img.shields.io/badge/Linux-7.3.0--r5_Mainline-FCC624?logo=linux&logoColor=black)](https://github.com/ansioss/linux-lg-joan)
 [![SoC](https://img.shields.io/badge/SoC-Snapdragon_835_(MSM8998)-E11D48?logo=qualcomm&logoColor=white)](docs/h930-hi-res-dap-and-power-architecture.md)
 [![Quad-DAC](https://img.shields.io/badge/Quad--DAC-ESS_SABRE_ES9218P_·_384_kHz_/_2.0_Vrms-10B981)](docs/h930-hi-res-dap-and-power-architecture.md#1-ess-sabre-es9218p-quad-dac-engine)
 [![Storage](https://img.shields.io/badge/Storage-UFS_2.1_HS--Gear3_+_microSD-8B5CF6)](docs/h930-hi-res-dap-and-power-architecture.md#2-ufs-21-hs_gear3-rate-b--interconnect-bandwidth)
-[![UI](https://img.shields.io/badge/UI-KDE_Plasma_Mobile_6.8_%7C_Phosh_·_PipeWire-1D99F3?logo=kde&logoColor=white)](https://github.com/ansioss/pmaports-lg-joan)
+[![UI](https://img.shields.io/badge/UI-KDE_Plasma_Mobile_6.8_%7C_Phosh-1D99F3?logo=kde&logoColor=white)](https://github.com/ansioss/pmaports-lg-joan)
 [![License](https://img.shields.io/badge/License-GPL--2.0_/_MIT-3B82F6)](#credits--provenance)
 
-**Goal:** Turn the LG V30 (`joan`) into a reliable, power-efficient, user-friendly Mainline Linux handheld and audiophile Hi-Res DAP — combining upstream kernel drivers and bit-exact `ES9218P` Quad-DAC playback with a responsive, modern mobile UI.
+A fast, power-efficient, user-friendly **Mainline Linux 7.3** operating system (`Nura` / `postmarketOS` + `KDE Plasma Mobile 6.8` + `PipeWire`) for the **LG V30 (`joan`)** — engineered from silicon registers up to gesture physics as a modern Linux handheld and **ESS SABRE `ES9218P` Hi-Res DAP**.
 
 <a id="project-status"></a>
 
 > [!IMPORTANT]
-> **Project Status — Active Development Preview (Source-Only):**
-> This port runs a **native Mainline Linux operating system** (`Nura` / `postmarketOS`, `KDE Plasma Mobile 6.8` or `Phosh`, `systemd`, `PipeWire`) and is currently published **as source code only** (`pmbootstrap` build — **no prebuilt end-user release images are published yet**). The Hi-Res Quad-DAC DAP pipeline, KDE Plasma Mobile `6.8` UX, internal UFS 2.1 `HS_GEAR3` storage, Wi-Fi/Bluetooth, display/GPU, `s2idle` power management, and battery charge-limit controls are hardware-verified on `LG-H930`; several smartphone subsystems (cellular voice call audio, occasional cellular boot-time RX stall, TEE fingerprint sensor) remain work-in-progress.
+> **Development Preview (Source-Only):** Built from source via `pmbootstrap` (no prebuilt release images yet). Hardware-verified daily on `LG-H930`; cellular voice-call audio, an occasional cellular boot RX stall, and the TEE fingerprint sensor remain work-in-progress.
 
 ---
 
-## Why Native Mainline Linux 7.3 + PipeWire vs. Legacy Android / Downstream 4.4?
+## Why Mainline Linux 7.3 vs. Legacy Android (`Linux 4.4`)?
 
-| Dimension | Legacy Android / LineageOS (`Linux 4.4` HAL) | This Port (`Mainline Linux 7.3` + `Plasma Mobile 6.8` / `PipeWire`) |
+| Area | Legacy Android / Custom ROMs (`Linux 4.4`) | This Port (`Mainline Linux 7.3` + `Plasma Mobile 6.8`) |
 |---|---|---|
-| **Sample-Rate Integrity** | Android `AudioFlinger` resamples standard app audio to `48 kHz` unless bypassed by proprietary player drivers | **System-wide bit-exact `PipeWire` clock switching** (`44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 / 384 kHz`) for every application |
-| **I2S Word Width & Clocking** | Vendor HAL mixer chains prone to `16-bit` truncation or opaque policy routing | **Verified `24-bit` Q31-in-32-bit I2S (`Reg #01 = 0x80`, `64·fs` BCLK)** locked at **`Full M/1` (`45.1584 MHz`)** to the local audio crystal (`DAC DPLL Lock = 1`) |
-| **Analog Output Stage & THD** | Custom ROM DAC ports frequently lose `HiFi2` `2.0 Vrms` handoff, `HPAHiQ` bias, or regional harmonic trims | **`HPAHiQ` (`Reg #48 = 0x4f`) Class-AB bias**, `Apodizing Fast Roll-Off 2` (`-0.5 dB` trim), automatic `HiFi1` (`< 60 Ω`) / **`TRUE HiFi2` `2.0 Vrms`** (`60–799 Ω`), and per-channel C2/C3 THD cancellation |
-| **Mobile UI & Responsiveness** | Aging vendor blobs locked to downstream `Linux 4.4` (`/dev/kgsl-3d0`, `/dev/ion`, vendor QMI/audio HALs) | **`< 0.3 s` instant OLED wake** (`FTS3670` fast-wake + CPU/GPU touch boost), `60 fps` spring/momentum task switcher, Android-style edge gestures, LockScreen media card & volume OSD |
-| **Battery & 24/7 Desk Power** | Continuous `4.40 V` trickle/top-off cycling at `3.3 A` fast-charge ceiling | **Cell-friendly `2.6 A` FCC cap**, writable `pmi8998_fg` **KDE Charge Limit thresholds** + `80 %` `[inhibit-charge]` wall-power bypass (`~0 mA` cell current) |
+| **Audio Pipeline** | `AudioFlinger` resamples apps to `48 kHz` unless bypassed per app | **System-wide native `PipeWire` clock switching (`44.1 – 384 kHz`, `24-bit`)** |
+| **Quad-DAC Silicon** | Custom ROMs often lose `2.0 Vrms` `HiFi2`, `HPAHiQ`, or THD trims | **Full `45.1584 MHz (M/1)` XO, `< 1 ppm` DPLL stability, `HPAHiQ`, auto `2.0 Vrms HiFi2` & C2/C3 THD** |
+| **Kernel & Drivers** | Frozen on EOL `Linux 4.4` vendor blobs (`/dev/kgsl-3d0`, `/dev/ion`) | **Upstream `Linux 7.3` DRM/KMS, Mesa Freedreno, `systemd`, desktop Linux apps** |
+| **Browser & Media** | Requires patched APKs for ad-free background playback | **Full desktop Firefox extensions (`uBlock Origin`, `SponsorBlock`) + `194 fps` Venus decode** |
+| **Battery Longevity** | Cycles cell at `4.40 V` / `3.3 A` fast-charge ceiling | **`80 %` wall-power bypass (`~0 mA` cell current), KDE Charge Limit slider & `2.6 A` cap** |
 
 ---
 
-## Key Engineering Highlights
+## Supported LG V30 Variants (Zero-Fork Multi-Model Architecture)
 
-- **ESS SABRE ES9218P Quad-DAC (`45.1584 MHz` Local Audio Crystal, `24-bit` up to `384 kHz`):**
-  - Clocked by a dedicated local **`45.1584 MHz` (`1024 × 44.1 kHz`)** crystal oscillator on `0-0048` (`PM8998 L19` `3.296 V` analog rail), running at **`Full 45.1584 MHz (M/1)`** clock gear (`Reg #29 = 0x00`), linear `Apodizing Fast Roll-Off 2` (`Reg #07 = 0xa0`, `Reg #44 = 0x00`; `0xa8` `bypass_osf` at `352.8 / 384 kHz`), `-0.5 dB` intersample-clipping master trim, soft-mute fades across live filter/tier transitions, and live `DAC DPLL Lock` / `DAC Measured Rate mHz` ALSA telemetry.
-  - Impedance-driven `'Auto'` analog gain staging (`WCD9340` volatile MBHC ADC/FSM readback, cold-boot plug detection, `4 × 150 ms` studio-TRS settle retry, and `< 1.5 s` active 3.5 mm contact micro-bounce hold):
-    - **`< 60 Ω` IEMs** (*KZ ZS10 PRO 2*, `48 Ω`) → `HiFi1` (`1.0 Vrms` rail, `-14 dB` default `AVC` → `~0.20 Vrms`, `NORMAL` C2/C3 THD bytes).
-    - **`60–799 Ω` Studio Headphones** (*Beyerdynamic DT 770 PRO 80 Ω*, `75–79 Ω`) → **`TRUE HiFi2` (`2.0 Vrms`**, `0.0 dB` `AVC`, `ADVANCED` C2/C3 THD bytes).
-    - **`>= 800 Ω` Aux Line-Out** → `HiFi1` (`-6.0 dB` default `AVC` → `~0.50 Vrms`, `AUX` C2/C3 THD bytes; protects `600 Ω` studio cans in `HiFi2`).
-- **Fluid KDE Plasma Mobile 6.8 UX & Instant Screen Wake:**
-  - `Input: stmfts` skips redundant per-wake `FTS3670` factory CX auto-tune and repeat identity reads (`~600 ms` saved inside `drm_panel_prepare()`), paired with `joan-touch-boostd` (touch + rear power/volume button CPU/GPU boost) and `joan-app-preload` (idle-I/O LPDDR4X library prewarming).
-  - `device-lg-joan-plasma-mobile` delivers `4×` (`360×720`) logical OLED scaling, `60 fps` $C^1$-spring & horizontal-momentum app switcher, Android-style 3-stage right-edge Back (OSK → menu → back) & left-edge Forward gestures, Firefox top URL bar + touch Pull-to-Refresh + eager JS bytecode cache, Android-14 LockScreen media card (album art, blurred glow, squiggly scrubber) & LockScreen volume OSD pill, `4 %` volume steps, `30 s` screen lock even during active playback, and `joan-lock-mode {swipe|pin}`.
-- **Internal UFS 2.1 (`HS_GEAR3 Rate B`), `s2idle` & Factory FTM MACs:**
-  - MSM8998 QMP UFS PHY `HS_GEAR3 Rate B` SERDES tables, scoped `ufs-qcom` SMD-RPM `avg_bw` interconnect voting, Samsung `KLUCG4J1ED-B0C1` `PA_SAVECONFIGTIME` quirk, runtime auto-`HIBERN8`, and weekly SCSI `UNMAP` (`fstrim`).
-  - Clean `s2idle` (`qcom-wdt`, `noirq` `vMPM`, active-only `XO_A`, `PM8998` DRMS, `IPA v3.1` GSI rollback), verified `500 mA` SDP input-current clamping, writable `pmi8998_fg` `charge_control_{start,end}_threshold`, and `joan-ftm-mac` restoring factory IEEE Wi-Fi & Bluetooth MACs from LG's `FTM` partition (`"BSP Forever"`).
+| Model | Region / Variant | `pmbootstrap` Device | DTB (`qcom/msm8998-lg-joan-*`) | Install & Boot Path |
+|---|---|---|---|---|
+| **`LG-H930` / `H930G` / `H930D`** | Europe / Global (`64` & `128 GB`) | `lg-joan` | `-h930` *(default)* | microSD Dual-Boot or UFS (`fastboot`) — **hardware-verified** |
+| **`LG-H930DS`** | V30+ Dual-SIM (`128 GB`) | `lg-joan` | `-h930ds` *(Dual-SIM model ID)* | microSD Dual-Boot or UFS (`joan-select-variant h930ds`) |
+| **`US998`** *(+ WTF-unlocked `H931`/`H933`/`VS996`/`LS998`/`AS998`)* | North America Unlocked / Crossflashed | `lg-joan-us998` | `-us998` *(default)* | microSD Dual-Boot or UFS (`fastboot`) |
+| **`LG-H932`** | T-Mobile USA (distinct RSA keys) | `lg-joan-h932` | `-h932` *(default)* | Recovery zip / rooted `dd` (`firmware-lg-joan-h932`) |
 
 ---
 
-## Repository Architecture
+## Engineering Highlights & Refinements
 
-| Repository | Active Branch | Role |
-|---|---|---|
-| [`ansioss/lg-v30-mainline`](https://github.com/ansioss/lg-v30-mainline) | `master` | Architecture documentation, build/flash guide, hardware support matrix, single-slot wireless OTA safety harness ([`tools/ota-safety/`](tools/ota-safety/README.md)), and bring-up tools |
-| [`ansioss/linux-lg-joan`](https://github.com/ansioss/linux-lg-joan) | `joan/v7.3` | Mainline Linux `7.3.0` kernel for `lg-joan` (`msm8998-lg-joan` + `-h930`, `-h932`, `-us998` variant DTBs) |
-| [`ansioss/pmaports-lg-joan`](https://github.com/ansioss/pmaports-lg-joan) | `joan/v7.3` | Self-contained Nura (`postmarketOS`) `pmaports` tree (`linux-lg-joan 7.3.0-r4`, `alsa-ucm-conf-lg-joan 1.0-r21`, `device-lg-joan 1-r43`, `device-lg-joan-h932 1-r18`) |
+### 1. Audiophile ESS SABRE `ES9218P` Quad-DAC
+- **Native `44.1 – 384 kHz` clock switching** — `PipeWire` switches single-stream sample rates natively in `24-bit` I2S (`64·fs` BCLK) across apps without fixed-rate resampling.
+- **Full `45.1584 MHz (M/1)` crystal & `< 1 ppm` DPLL stability** — Tightened `DPLL Bandwidth = 2` cuts `44.1 kHz` `dpll_num` ASRC rate variation `64×` (`61.3 → 0.95 ppm`), paired with `HPAHiQ` Class-AB bias and uncolored ESS reference filtering.
+- **Pre-FIR intersample headroom (`-2.75 dB`)** — Default `0.729` 32-bit IEEE float stream gain *before* the `ES9218P`'s `8×` oversampling filter prevents typical `0 dBFS` intersample harshness, keeping vocals and soundstage clean.
+- **Automatic 3-tier impedance staging** — `< 60 Ω` IEMs → `HiFi1` (`-14 dB`), `60–799 Ω` studio cans → **true `2.0 Vrms` `HiFi2`** (`0 dB`), `≥ 800 Ω` → `AUX` (`-6 dB`) with per-channel C2/C3 THD cancellation.
+- **Hardware volume, L/R balance & pop-free bypass** — Independent `0.5 dB` L/R silicon attenuation, ESS double-`RESETb` corner-sample wake, soft-mute filter fades, and `~0 mA` idle Low Power Bypass.
+- **Jack micro-bounce, cold-boot & studio-TRS hardening** — Holds `2.0 Vrms` across `< 1.5 s` 3.5 mm contact chatter while moving, detects cold-booted headphones, and settles heavy studio TRS plugs.
+- **Deadlock-free Hexagon ADSP & screen-off efficiency** — Fixes `Q6ASM` off-by-one pointer stalls and session leaks, uses a full-period DSP reserve + `2048`-frame deep buffer (`4–8×` fewer wakeups), and inhibits `s2idle` only while audio is actively playing.
+
+### 2. Responsive Mobile UX (`KDE Plasma Mobile 6.8`)
+- **Instant `< 0.3 s` OLED wake** — Skips redundant `~600 ms` `FTS3670` touch recalibration on resume, backed by touch + rear-power-key CPU/GPU boosting (`joan-touch-boostd`) and LPDDR4X library prewarming (`joan-app-preload`).
+- **Native *Quad-DAC & Hardware* Kirigami 6 app** — Idle-paused control center with touch filter sheets and safety-gated Expert controls for live `Ω` / `kHz` / `DPLL` telemetry, 8 ESS filters, `1 Vrms / 2 Vrms` gain, charge limit, Qi status, lock mode, 5 GHz country code, and DTB variant selection.
+- **Android-style edge gestures & `60 fps` physics** — 3-stage right-edge Back (*close keyboard → close menu → back*), left-edge Forward, preserved stationary multi-touch fingers, and a $C^1$-spring / momentum task switcher.
+- **LockScreen media card, volume OSD & flexible unlock** — Cover-glow media card with animated wave scrubber (auto-paused at `0 %` GPU/CPU when screen blanks), LockScreen volume OSD pill, `4 %` volume steps, `30 s` lock timeout during playback, and instant swipe-only or lazy-PIN unlock (`joan-lock-mode {swipe|pin}`).
+- **Mobile-tuned Firefox & `+1.2 GB` RAM headroom** — Top URL bar, touch Pull-to-Refresh, eager JS bytecode cache, `vm.swappiness=25` keeping `kwin_wayland` out of `zram`, bogus unattached USB toasts suppressed, optional SIM-less DAP profile (`joan-dap-profile`), and Waydroid subpackage support.
+
+### 3. Silicon, Power, Display & Storage Fixes
+- **24/7 desk-power bypass & battery care** — `80 %` `[inhibit-charge]` wall-power bypass (`~0 mA` battery current), native KDE Charge Limit slider (`50–100 %`), `2.6 A` thermal FCC ceiling, and fail-safe `500 mA` USB SDP clamping.
+- **Event-driven `IDTP9223` Qi wireless charging** — Interrupt/charger-driven Qi receiver (`DCIN` wake) with **zero periodic idle I2C polling** so the shared `ES9218P` Quad-DAC bus stays quiet off-pad.
+- **True `1.369 GHz` DSI PLL & USB-C DisplayPort** — Fixes a `2×` 10nm DSI0 PLL VCO overclock (`2.738 → 1.369 GHz`), adds `SW43402` QHD (`1440×2880`) & FHD (`1080×2160`) DSC modes, and supports runtime USB3 ↔ DisplayPort Alt-Mode switching.
+- **Full-speed `UFS 2.1 HS-Gear3` (`4 KiB` sectors)** — MSM8998 QMP PHY `HS_GEAR3 Rate B` tables, scoped SMD-RPM interconnect voting, Samsung `PA_SAVECONFIGTIME` quirk, runtime auto-`HIBERN8`, weekly SCSI `UNMAP` (`fstrim`), and BFQ for microSD.
+- **Event-driven runtime & `s2idle` power efficiency** — `uclamp_min_rt=0` (`~95 %` `300 MHz` CPU residency while streaming Hi-Res Quad-DAC audio), zero-polling `inotify`/`netlink` daemons, `806 MHz` screen-off Gold cap + `cgroup.freeze` background app freezer, `qcom-wdt`/`noirq` `vMPM`/`XO_A` `s2idle`, bounded `IPA v3.1`, `ath10k` WoWLAN + EAPOL rekey wake, and clean shutdown (`joan-qcom-shutdown`).
+- **Zero-PII factory MACs & automatic 5 GHz Wi-Fi** — Reads factory IEEE Wi-Fi & Bluetooth MACs from the device's `FTM` partition (`joan-ftm-mac`), sets 5 GHz regulatory domain from timezone/config (`joan-regdomain`), extracts firmware on-device (`joan-extract-modem-fw`), and checks Pie baseband prerequisites (`joan-check-bootloader`).
 
 ---
 
-## Hardware Support Overview (`Linux 7.3.0 #5-lg-joan`)
-
-Full per-component measurements and open items are tracked in [`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md) and [`docs/h930-hi-res-dap-and-power-architecture.md`](docs/h930-hi-res-dap-and-power-architecture.md).
+## Hardware Support Overview (`Linux 7.3.0 #6-lg-joan`)
 
 | Subsystem | Hardware | Status | Notes |
 |---|---|---|---|
-| **SoC / CPU / EAS** | Kryo 280 (`4× 1.90 GHz` + `4× 2.36/2.46 GHz`) | Working | OSM + CPRh per-speed-bin DVFS, Energy-Aware Scheduling (53 OPPs), TSENS + skin thermal |
-| **Display, Touch & GPU** | `1440×2880` P-OLED (`SW43402` DSC), `FTS3670`, Adreno 540 | Working | `< 0.3 s` fast wake (`stmfts`), `257–710 MHz` devfreq + `VDD_MX` OPP voting (`GLES 3.1`), `4×` Plasma Mobile scaling |
-| **Hi-Fi Quad-DAC** | ESS SABRE `ES9218P` + `45.1584 MHz` XO | Working | `44.1–384 kHz` 24-bit I2S (`Full M/1`), auto `HiFi1` (`< 60 Ω`) / **`HiFi2` `2.0 Vrms`** (`60–799 Ω`) / `AUX` (`>= 800 Ω`), DPLL lock/rate controls |
-| **Audio Codec & Amp** | Qualcomm `WCD9340` + NXP `TFA9872` | Working | Tertiary MI2S speaker (`TFA9872`, async `SWS` start), `WCD9340` SLIMbus earpiece/mics; balanced MBHC IRQs/MICBIAS2 & studio-TRS Z-det (`joan-adsp-watchdog` guards rare QRTR race) |
-| **Internal Storage** | UFS 2.1 (`4 KiB` sectors) & microSD (`512 B`) | Working | `HS_GEAR3 Rate B` QMP PHY + scoped `avg_bw` ICC vote + Samsung `PA_SAVECONFIGTIME` quirk + runtime `HIBERN8` + SCSI `UNMAP` |
-| **Power & `s2idle`** | `PM8998` + `PMI8998` | Working | Clean `s2idle` (`qcom-wdt`, `vMPM`, `XO_A`, `IPA v3.1`), verified BC1.2 `1.8 A` `DCP` / `2.6 A` FCC, native KDE charge thresholds + `80 %` bypass |
-| **Connectivity** | `WCN3990` Wi-Fi/BT/FM, `X16` LTE, `PN547` NFC | Working / Partial | Wi-Fi (`LG_joan_*` DT tags, factory `FTM` Wi-Fi/BT MACs, WoWLAN); BT; NFC (`neard`); LTE data (`464XLAT`, occasional boot RX stall); V4L2 FM RX (`/dev/radio0`) |
-| **Cameras & Video** | `IMX351` + `S5K3M3` + `HI553`, Venus | Working / Partial | `libcamera` / Megapixels raw streaming + DNG/EGL patches; Venus hardware H.264/VP9 decode (`194 fps` @ 1080p) |
+| **CPU, EAS & Thermal** | Kryo 280 (`Bins 0–3`, up to `2.46 / 2.59 GHz`) | Working | Per-bin OSM/CPRh DVFS (`2.46 GHz` Bin 2, `2.59 GHz` Bin 0), 53-OPP EAS, SPM AVS fix, TSENS + VADC/RRADC thermal |
+| **Display, Touch & GPU** | `1440×2880` P-OLED, `FTS3670`, Adreno 540 | Working | `< 0.3 s` wake, `1.369 GHz` DSI PLL, QHD/FHD DSC, `257–710 MHz` + `VDD_MX` voting (`GLES 3.1`) |
+| **USB-C & DisplayPort** | DWC3 USB3 + QMP DP PHY (`TLMM 100/80`) | Working / Testing | USB host/gadget + runtime USB3 ↔ DP Alt-Mode (`VDO 0x0c46`, external adapter test pending) |
+| **Hi-Fi Quad-DAC** | ESS SABRE `ES9218P` (`45.1584 MHz` XO) | Working | `44.1–384 kHz` 24-bit, `Full M/1`, `< 1 ppm` DPLL stability, `-2.75 dB` pre-FIR headroom, auto `2.0 Vrms HiFi2` |
+| **Audio Codec & Amp** | `WCD9340` SLIMbus + `TFA9872` SmartPA | Working | Async speaker start, earpiece, 3 mics, balanced MBHC IRQs/MICBIAS2 & studio-TRS Z-det |
+| **Storage** | `UFS 2.1` (`4 KiB`) + microSD (`512 B`) | Working | `HS_GEAR3 Rate B`, SMD-RPM bandwidth voting, Samsung quirk, auto-`HIBERN8`, SCSI `UNMAP` |
+| **Power, `s2idle` & Qi** | `PM8998` + `PMI8998` + `IDTP9223` Qi | Working / Testing | Deep `s2idle`, `1.8 A` DCP / `2.6 A` FCC, KDE charge limit + `80 %` bypass; DAC-safe Qi driver (pad load test pending) |
+| **Wi-Fi, BT, NFC & FM** | `WCN3990` + `NXP PN547` + `DW7800` | Working / Partial | FTM Wi-Fi/BT MACs, auto 5 GHz regdomain, WoWLAN, haptics, NFC poll (`neard`), V4L2 FM RX (`/dev/radio0`, audio bench pending) |
+| **Cameras, Video & LTE** | `IMX351` + `S5K3M3` + `HI553`, Venus, `X16` | Working / Partial | 3 cameras in `libcamera`/Megapixels + `VL53L0X` ToF + torch; `194 fps` 1080p Venus decode; `464XLAT` LTE |
 
 ---
 
-## Quick Start: Build from Source
+## Quick Start & LineageOS Dual-Boot
 
-Complete instructions for UFS (`4096 B` sector) vs. microSD (`512 B` sector) images, out-of-tree kernel compilation, variant DTBs, and wireless single-slot OTA updates live in **[`docs/build-and-flash-guide.md`](docs/build-and-flash-guide.md)**.
+Full instructions for LineageOS migration, UFS/microSD flashing, runtime CLI tools, and wireless OTA upgrades live in **[`docs/build-and-flash-guide.md`](docs/build-and-flash-guide.md)**.
 
 ```sh
-# 1. Clone the pmaports fork and register upstream pmaports for channels.cfg
+# 1. Clone pmaports-lg-joan and register upstream pmaports (required for channels.cfg)
 git clone -b joan/v7.3 https://github.com/ansioss/pmaports-lg-joan.git
-cd pmaports-lg-joan
-git remote add upstream https://gitlab.nura.eco/nura/pmaports.git
-git fetch --depth 1 upstream main
-cd ..
+git -C pmaports-lg-joan remote add upstream https://gitlab.nura.eco/nura/pmaports.git
+git -C pmaports-lg-joan fetch --depth 1 upstream main
 
-# 2. Configure pmbootstrap (vendor: lg, codename: joan or joan-h932, ui: plasma-mobile)
+# 2. Initialize pmbootstrap (vendor: lg | codename: joan, joan-us998, or joan-h932 | ui: plasma-mobile)
 pmbootstrap -p "$PWD/pmaports-lg-joan" init
 pmbootstrap config aports "$PWD/pmaports-lg-joan"
 
-# 3a. Build internal UFS split images (4096-byte sectors)
-pmbootstrap install --split
-
-# 3b. Or build a non-destructive microSD image (512-byte sectors)
+# 3a. microSD Dual-Boot alongside LineageOS (leaves UFS system/vendor/cache/userdata untouched):
 pmbootstrap install --no-split --sector-size 512
+./tools/flash-joan.sh --mode sdcard --sdcard /dev/sdX --boot-backup ./boot-lineageos.img --flash-boot
+
+# 3b. Or permanent internal UFS 2.1 install (4096-byte sectors, Treble-repartitioned GPT safe):
+pmbootstrap install --split
+./tools/flash-joan.sh --mode ufs --variant h930   # h930 | h930ds | us998 | h932
 ```
 
----
-
-## Documentation & Tooling
-
-- **[`docs/h930-hi-res-dap-and-power-architecture.md`](docs/h930-hi-res-dap-and-power-architecture.md)** — Register-level reference on the `ES9218P` `45.1584 MHz` clock proof, impedance/gain/THD tables, `WCD9340` MBHC fixes, `FTS3670` fast screen wake, UFS `HS_GEAR3` + interconnect voting, `s2idle` wakeup hierarchy, and battery charge-inhibit controls.
-- **[`docs/build-and-flash-guide.md`](docs/build-and-flash-guide.md)** — End-to-end `pmbootstrap` build, UFS/microSD flashing, out-of-tree kernel workflow, `joan-lock-mode` / `joan-dap-profile` / `joan-charge-limit` usage, hardware recovery, and wireless OTA procedures.
-- **[`tools/ota-safety/README.md`](tools/ota-safety/README.md)** — Single-slot wireless OTA safety harness (`10-joan-preflight`, `joan-ota-verify`, `joan-ota-bootcount`, `joan-ota-deadman`).
-- **[`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md)** — Detailed hardware block status matrix.
-- **[`docs/README.md`](docs/README.md)** & **[`docs/status-history.md`](docs/status-history.md)** — Index of historical bring-up notes, test packets, and SoC/display/camera investigation records.
-
 <details>
-<summary><strong>Repository Layout</strong></summary>
+<summary><strong>On-Device CLI Cheatsheet (<code>Quad-DAC &amp; Hardware</code> GUI also included)</strong></summary>
 
-| Path | Purpose |
-|---|---|
-| `docs/` | Architecture specifications, build/flash guide, hardware matrix, and historical bring-up archive |
-| `tools/ota-safety/` | `boot-deploy` preflight hook, Android boot image/UUID verifier, bootloop guard, and 600 s dead-man rollback |
-| `scripts/` | `boot.img` pack/unpack helpers (`scripts/lib/bootimg.sh`), DTB overlap checker (`scripts/dtb-check-reg-overlaps.sh`), repo health check (`scripts/check.sh`), and tethered RAM-boot utilities |
-| `initramfs/` | Minimal BusyBox USB-gadget bring-up initramfs (`172.16.42.1`) and static `wdkill` helper |
-| `tools/` | Low-level `aarch64` DRM/register probes (`msmprobe`, `msmsubmit`), memory-map verifiers (`tools/memmap`), and bench scripts |
+```sh
+joan-dap-ctl status --json                        # Live DAC (Ohm, kHz, DPLL), battery, USB & Qi JSON telemetry
+sudo joan-dap-ctl set-dac --filter 5 --gain 0     # Switch ESS filter (0..7), gain (0=Auto,1=1V,2=2V), --dpll-bw 2
+sudo joan-charge-limit limit 80                   # Set charge stop % (40..95), 'full' (100%), or 'bypass'
+sudo joan-lock-mode swipe                         # Gesture-only LockScreen ('swipe') or lazy keypad ('pin')
+sudo joan-dap-profile enable                      # Mask cellular daemons for lowest-power Wi-Fi Hi-Res DAP use
+sudo joan-select-variant h930ds                   # Switch target DTB between h930, h930ds, us998, and h932
+joan-check-bootloader                             # Inspect running DTB model, MPSS baseband string & GPT layout
+```
 
 </details>
 
 ---
 
+## Repositories & Documentation
+
+| Repository / Document | Purpose |
+|---|---|
+| [`ansioss/linux-lg-joan`](https://github.com/ansioss/linux-lg-joan) (`joan/v7.3`) | Mainline Linux `7.3.0` kernel (`msm8998-lg-joan` + `-h930`, `-h930ds`, `-h932`, `-us998` DTBs) |
+| [`ansioss/pmaports-lg-joan`](https://github.com/ansioss/pmaports-lg-joan) (`joan/v7.3`) | Nura / `postmarketOS` packages (`linux-lg-joan`, `device-lg-joan*`, `alsa-ucm-conf-lg-joan`) |
+| [`docs/h930-hi-res-dap-and-power-architecture.md`](docs/h930-hi-res-dap-and-power-architecture.md) | Register-level `ES9218P` clock/jitter/FIR proofs, `UFS HS-Gear3`, `s2idle`, Qi & power design |
+| [`docs/build-and-flash-guide.md`](docs/build-and-flash-guide.md) | Build, LineageOS Dual-Boot, Treble-GPT UFS flashing, DAP CLI/GUI & wireless OTA guide |
+| [`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md) | Component-by-component hardware verification matrix and open items |
+| [`tools/ota-safety/README.md`](tools/ota-safety/README.md) & [`docs/README.md`](docs/README.md) | Wireless single-slot OTA rollback guard (`600 s` dead-man timer) & historical bring-up archive |
+
+---
+
 ## Credits & Provenance
 
-This port builds on the foundational MSM8998 / LG V30 (`US998`) mainline bring-up by Lance and contributors in [`ShapeShifter499/lg-v30-port`](https://github.com/ShapeShifter499/lg-v30-port), [`ShapeShifter499/linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan), and [`ShapeShifter499/pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan), alongside hardware references from LineageOS `joan` (`android_kernel_lge_msm8998`, `GPL-2.0`) and upstream Linux / Nura (`postmarketOS`).
+- **H930 / H930DS / Multi-Variant Engineering, `ES9218P` Hi-Fi Quad-DAC Engine, Low-Power Management & KDE Plasma Mobile `6.8` Integration:** **AnsiOSS** ([`ansioss`](https://github.com/ansioss)).
+- **Foundational MSM8998 / LG V30 (`US998`) Mainline Bring-Up:** Lance and contributors ([`ShapeShifter499/lg-v30-port`](https://github.com/ShapeShifter499/lg-v30-port), [`linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan), [`pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan)), with hardware sequences referenced from LineageOS `android_kernel_lge_msm8998` (`GPL-2.0`), community `kernel86-64` MSM8998 work (`GPL-2.0`), and upstream Linux / Nura (`postmarketOS`).
 
-No proprietary firmware binaries are stored in this repository; see [`PROVENANCE.md`](PROVENANCE.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md) for detailed authorship provenance, licensing (`GPL-2.0-only` kernel/DTS derivations, `GPL-2.0-or-later` KDE Plasma Mobile QML components, `MIT` / `BSD-3-Clause` packaging & scripts), and contribution guidelines.
+No proprietary firmware binaries are tracked in the current trees. See [`LICENSE`](LICENSE), [`PROVENANCE.md`](PROVENANCE.md), and [`CONTRIBUTING.md`](CONTRIBUTING.md) for historical archive notes, authorship provenance, and SPDX licensing (`GPL-2.0-only` / `BSD-3-Clause` kernel & DTS, `MIT` / `GPL-2.0-or-later` Plasma Mobile & userspace helpers, `BSD-3-Clause` UCM).

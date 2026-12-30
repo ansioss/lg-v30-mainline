@@ -26,33 +26,51 @@ mainline bring-up across three public repositories:
   Phosh autologin) retain their original git `Author:` and `Signed-off-by:`
   chains intact.
 - **Developed in `ansioss/*` (`Signed-off-by: AnsiOSS <ansioss@posteo.de>`):**
-  - *Kernel (`joan/v7.3`, 18 commits):* Full impedance-driven `ES9218P`
+  - *Kernel (`joan/v7.3`, 29 commits):* Full impedance-driven `ES9218P`
     `HiFi1`/`HiFi2`/`AUX` Quad-DAC engine up to `384 kHz` (`60–799 Ω` `2.0 Vrms`,
-    `Full M/1` `45.1584 MHz` clock gear, `-0.5 dB` master trim, soft-mute fades,
+    `Full M/1` `45.1584 MHz` clock gear, low-jitter `DPLL Bandwidth = 2`
+    (`< 1 ppm` `dpll_num` rate span at `44.1 kHz`), per-filter master trim, soft-mute fades,
     `DPLL Lock` & `Measured Rate mHz` controls, and `< 1.5 s` active contact
     micro-bounce hold; register sequences and C2/C3 THD byte tables derived from
     LG's GPL-2.0 downstream `sound/soc/codecs/es9218p.c`), `WCD9340` volatile
     MBHC registers + balanced IRQs/MICBIAS2 + studio-TRS `Z-det` ramp fixes,
     `TFA9872` (`tfa989x`) asynchronous `SWS` startup polling, `Q6ASM`/`sdm845`
-    `384 kHz` 24-bit Q31 Quaternary MI2S + card-rebind reset, `stmfts` `FTS3670`
-    fast screen wake (`~600 ms` saved) & slot bounds hardening, `leds-qcom-flash`
-    index-0 release, `smp2p` SSR re-baseline gating, MSM8998 QMP UFS PHY
-    `HS_GEAR3 Rate B` SERDES tables + scoped `ufs-qcom` `avg_bw` interconnect
-    voting + Samsung `PA_SAVECONFIGTIME` quirk + `icc-bwmon` scaling & sleep
-    quiesce, `s2idle` power/wakeup fixes (`cpuidle` `idle-state-disabled-by-default`,
-    `qcom-wdt` suspend/resume, `qcom-mpm` `noirq` arming, `IPA v3.1` GSI
-    suspend/rollback, `ath10k_snoc` WoWLAN wakeup IRQ tracking & WMI TX fixes,
-    `qcom_smbx` fail-safe `500 mA` SDP ICL clamping, and writable `pmi8998_fg`
-    `charge_control_{start,end}_threshold`), and `2.6 A` FCC + per-model
-    `msm8998-lg-joan-{h930,h932,us998}.dts` Device Trees.
-  - *Userspace & Tooling:* `alsa-ucm-conf-lg-joan 1.0-r21`, `device-lg-joan 1-r43`
-    (`MIT AND GPL-2.0-or-later`, including `device-lg-joan-plasma-mobile` KDE
-    Plasma Mobile `6.8` gesture physics, LockScreen media card & volume OSD,
-    `joan-touch-boostd`, `joan-app-preload`, `joan-ftm-mac`, Firefox mobile
+    `384 kHz` 24-bit Q31 Quaternary MI2S + exact PCM ring-pointer reporting +
+    ADSP session-leak unwind & re-prepare pointer reset, `stmfts` `FTS3670` fast screen wake (`~600 ms` saved) & held
+    multi-touch contact preservation, 10nm DSI0 PLL `2×` VCO rate fix
+    (`1.369 GHz`) + `SW43402` QHD/FHD DSC SCR1 modes, MSM8998 USB-C DisplayPort
+    Alt-Mode (`VDO = 0x0c46`) & runtime USB3↔DP QMP PHY switching, event-driven
+    `IDTP9223` Qi wireless power receiver (`idtp9223`, zero periodic idle I2C
+    polling on the Quad-DAC bus) + `PMI8998` `DCIN` wake, `spm` AVS limit ordering + PON
+    reason logging, `leds-qcom-flash` index-0 release, `smp2p` SSR re-baseline
+    gating, MSM8998 QMP UFS PHY `HS_GEAR3 Rate B` SERDES tables + scoped
+    `ufs-qcom` `avg_bw` interconnect voting + Samsung `PA_SAVECONFIGTIME` quirk +
+    `icc-bwmon` scaling & sleep quiesce, `s2idle` power/wakeup fixes (`cpuidle`
+    `idle-state-disabled-by-default`, `qcom-wdt` suspend/resume, `qcom-mpm`
+    `noirq` arming, `IPA v3.1` GSI suspend/rollback & bounded ISR budget,
+    `ath10k_snoc` WoWLAN wakeup IRQ tracking, Ethernet-decap pattern fix & EAPOL
+    GTK rekey wake, `qcom_smbx` fail-safe `500 mA` SDP ICL clamping, and writable
+    `pmi8998_fg` `charge_control_{start,end}_threshold`), and `2.6 A` FCC +
+    per-model `msm8998-lg-joan-{h930,h930ds,h932,us998}.dts` Device Trees (with
+    DisplayPort, DSI/SW43402, and IDTP9223 sequences adapted and hardened for
+    mainline 7.3 from LG's GPL-2.0 `android_kernel_lge_msm8998` and community
+    GPL-2.0 `kernel86-64` MSM8998 patches).
+  - *Userspace & Tooling:* `alsa-ucm-conf-lg-joan 1.0-r22` (`-2.75 dB` pre-OSF
+    32-bit float intersample headroom), `device-lg-joan 1-r44` + shared
+    `device-lg-joan-common`, `device-lg-joan-us998 1-r1`, and
+    `device-lg-joan-h932 1-r19` (`MIT AND GPL-2.0-or-later`, including
+    `device-lg-joan-plasma-mobile` KDE Plasma Mobile `6.8` gesture physics,
+    Kirigami 6 `Quad-DAC & Hardware` app `joan-dap-settings` / `joan-dap-ctl`,
+    LockScreen media card & volume OSD, zero-polling `joan-touch-boostd`
+    (with `806.4 MHz` screen-off Gold cap & `cgroup.freeze` background app
+    freezer) + `uclamp_min_rt=0`, zero-polling `inotify` `joan-audio-inhibit`,
+    `joan-app-preload`, `joan-ftm-mac`, `joan-extract-modem-fw`, `joan-check-bootloader`,
+    `joan-regdomain`, `joan-select-variant`, `joan-qcom-shutdown`, Firefox mobile
     integration, `50-joan-hires-dap.conf`, `joan-charge-limit`, `joan-dap-profile`,
-    `joan-audio-inhibit`, UFS SCSI `UNMAP` + `fstrim`) / `device-lg-joan-h932 1-r18`,
-    single-slot wireless OTA safety tools (`tools/ota-safety/`), and updated
-    architecture/build documentation.
+    `joan-audio-inhibit`, UFS SCSI `UNMAP` + `fstrim`), LineageOS Dual-Boot &
+    Treble-GPT flash helper (`tools/flash-joan.sh`), single-slot wireless OTA
+    safety tools (`tools/ota-safety/`), and updated architecture/build
+    documentation.
 - **DCO & trailer policy in this fork:** Unlike the upstream host where four
   actors shared a single git identity and used mandatory per-commit
   `Assisted-by:` trailers as a local disambiguator, commits authored in this
