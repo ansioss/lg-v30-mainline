@@ -1,5 +1,68 @@
 # Provenance — what is borrowed, what is new
 
+## Fork provenance and authorship policy (`ansioss/*`, December 2026+)
+
+The `ansioss` repository line extends the foundational LG V30 (`joan`)
+mainline bring-up across three public repositories:
+
+- [`ansioss/linux-lg-joan`](https://github.com/ansioss/linux-lg-joan)
+  (branch `joan/v7.3`, based on
+  [`ShapeShifter499/linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan))
+- [`ansioss/pmaports-lg-joan`](https://github.com/ansioss/pmaports-lg-joan)
+  (branch `joan/v7.3`, based on
+  [`ShapeShifter499/pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan))
+- [`ansioss/lg-v30-mainline`](https://github.com/ansioss/lg-v30-mainline)
+  (branch `master`, based on
+  [`ShapeShifter499/lg-v30-port`](https://github.com/ShapeShifter499/lg-v30-port))
+
+### What is new vs. inherited in this fork
+
+- **Inherited / cherry-picked with preserved authorship:** All baseline `v7.3`
+  MSM8998 / `lg-joan` bring-up commits authored and DCO-signed by Lance
+  (`ShapeShifter499`), `pmi8998` `charge_behaviour` inhibit support (`ygc`,
+  `05548787decd`), thermal `FCC` cooling steps, Venus patches (`Giuseppe Maggio`),
+  and cherry-picked `pmaports` camera/autologin commits (`temp/libdng`,
+  `temp/megapixels`, `temp/gtk4.0`, `megapixels-lg-joan.conf`, `greetd` locked
+  Phosh autologin) retain their original git `Author:` and `Signed-off-by:`
+  chains intact.
+- **Developed in `ansioss/*` (`Signed-off-by: AnsiOSS <ansioss@posteo.de>`):**
+  - *Kernel (`joan/v7.3`, 18 commits):* Full impedance-driven `ES9218P`
+    `HiFi1`/`HiFi2`/`AUX` Quad-DAC engine up to `384 kHz` (`60–799 Ω` `2.0 Vrms`,
+    `Full M/1` `45.1584 MHz` clock gear, `-0.5 dB` master trim, soft-mute fades,
+    `DPLL Lock` & `Measured Rate mHz` controls, and `< 1.5 s` active contact
+    micro-bounce hold; register sequences and C2/C3 THD byte tables derived from
+    LG's GPL-2.0 downstream `sound/soc/codecs/es9218p.c`), `WCD9340` volatile
+    MBHC registers + balanced IRQs/MICBIAS2 + studio-TRS `Z-det` ramp fixes,
+    `TFA9872` (`tfa989x`) asynchronous `SWS` startup polling, `Q6ASM`/`sdm845`
+    `384 kHz` 24-bit Q31 Quaternary MI2S + card-rebind reset, `stmfts` `FTS3670`
+    fast screen wake (`~600 ms` saved) & slot bounds hardening, `leds-qcom-flash`
+    index-0 release, `smp2p` SSR re-baseline gating, MSM8998 QMP UFS PHY
+    `HS_GEAR3 Rate B` SERDES tables + scoped `ufs-qcom` `avg_bw` interconnect
+    voting + Samsung `PA_SAVECONFIGTIME` quirk + `icc-bwmon` scaling & sleep
+    quiesce, `s2idle` power/wakeup fixes (`cpuidle` `idle-state-disabled-by-default`,
+    `qcom-wdt` suspend/resume, `qcom-mpm` `noirq` arming, `IPA v3.1` GSI
+    suspend/rollback, `ath10k_snoc` WoWLAN wakeup IRQ tracking & WMI TX fixes,
+    `qcom_smbx` fail-safe `500 mA` SDP ICL clamping, and writable `pmi8998_fg`
+    `charge_control_{start,end}_threshold`), and `2.6 A` FCC + per-model
+    `msm8998-lg-joan-{h930,h932,us998}.dts` Device Trees.
+  - *Userspace & Tooling:* `alsa-ucm-conf-lg-joan 1.0-r21`, `device-lg-joan 1-r43`
+    (`MIT AND GPL-2.0-or-later`, including `device-lg-joan-plasma-mobile` KDE
+    Plasma Mobile `6.8` gesture physics, LockScreen media card & volume OSD,
+    `joan-touch-boostd`, `joan-app-preload`, `joan-ftm-mac`, Firefox mobile
+    integration, `50-joan-hires-dap.conf`, `joan-charge-limit`, `joan-dap-profile`,
+    `joan-audio-inhibit`, UFS SCSI `UNMAP` + `fstrim`) / `device-lg-joan-h932 1-r18`,
+    single-slot wireless OTA safety tools (`tools/ota-safety/`), and updated
+    architecture/build documentation.
+- **DCO & trailer policy in this fork:** Unlike the upstream host where four
+  actors shared a single git identity and used mandatory per-commit
+  `Assisted-by:` trailers as a local disambiguator, commits authored in this
+  single-maintainer fork carry standard DCO `Signed-off-by:` trailers without
+  requiring per-commit `Assisted-by:` trailers (making no claim that commits
+  were authored without tooling assistance). Historical upstream sections follow
+  below unchanged for archival reference.
+
+---
+
 This project is a mainline Linux bringup for the LG V30 (`joan`, US998,
 MSM8998). Kernel work lives in
 [`ShapeShifter499/linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan)

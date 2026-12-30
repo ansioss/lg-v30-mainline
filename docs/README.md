@@ -10,6 +10,12 @@ written. See the attribution policy in [PROVENANCE.md](../PROVENANCE.md).
 
 ## Start here
 
+- [h930-hi-res-dap-and-power-architecture.md](h930-hi-res-dap-and-power-architecture.md) —
+  **2026-12-30 Mainline 7.3.0 Hi-Res Quad-DAC (`HiFi1`/`HiFi2` `2.0 Vrms`,
+  `384 kHz`), UFS `HS_GEAR3`, `s2idle` power, and `80 %` charge-bypass architecture.**
+- [build-and-flash-guide.md](build-and-flash-guide.md) —
+  **`pmbootstrap` source build, `4096 B` UFS / `512 B` microSD flashing,
+  out-of-tree kernel workflow, and wireless single-slot OTA procedures.**
 - [joan-hardware-support-matrix.md](joan-hardware-support-matrix.md) —
   **per-block status of the port; the source of truth for what works.**
   Bench evidence it cites is under [evidence/](evidence/).

@@ -1,317 +1,129 @@
-# LG V30 (joan, US998) mainline Linux port
+# LG V30 (`lg-joan`) — Mainline Linux 7.3 & Hi-Res Quad-DAC DAP Port
 
-Project home for humans and AI agents alike. Anyone picking up a work parcel
-starts here. **Contributions are welcome via GitHub pull requests and issues**
-on the project repos — see [CONTRIBUTING.md](CONTRIBUTING.md):
+[![Status](https://img.shields.io/badge/Status-Development_Preview_(Source--Only)-F59E0B)](#project-status)
+[![Kernel](https://img.shields.io/badge/Linux-7.3.0--r4_Mainline-FCC624?logo=linux&logoColor=black)](https://github.com/ansioss/linux-lg-joan)
+[![SoC](https://img.shields.io/badge/SoC-Snapdragon_835_(MSM8998)-E11D48?logo=qualcomm&logoColor=white)](docs/h930-hi-res-dap-and-power-architecture.md)
+[![Quad-DAC](https://img.shields.io/badge/Quad--DAC-ESS_SABRE_ES9218P_·_384_kHz_/_2.0_Vrms-10B981)](docs/h930-hi-res-dap-and-power-architecture.md#1-ess-sabre-es9218p-quad-dac-engine)
+[![Storage](https://img.shields.io/badge/Storage-UFS_2.1_HS--Gear3_+_microSD-8B5CF6)](docs/h930-hi-res-dap-and-power-architecture.md#2-ufs-21-hs_gear3-rate-b--interconnect-bandwidth)
+[![UI](https://img.shields.io/badge/UI-KDE_Plasma_Mobile_6.8_%7C_Phosh_·_PipeWire-1D99F3?logo=kde&logoColor=white)](https://github.com/ansioss/pmaports-lg-joan)
+[![License](https://img.shields.io/badge/License-GPL--2.0_/_MIT-3B82F6)](#credits--provenance)
 
-- this repo — harness, docs, evidence;
-- [`linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan)
-  — the kernel (see [branches](#branches) below);
-- [`pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan)
-  — the Nura (postmarketOS) device port, kept as a pmaports fork so it can become
-  the upstream pmaports merge request. The active branch is
-  `joan/readme-build-guide` plus feature branches (see
-  [Branches](#branches)); the default branch `device-lge-joan` is stale.
-  The packages inside are named `lg-joan` (`linux-lg-joan`, `device-lg-joan`,
-  `firmware-lg-joan`) since 2026-10-03; the repo name was not changed;
-- [`lg-v30-joan-pmos-packages`](https://github.com/ShapeShifter499/lg-v30-joan-pmos-packages)
-  — a mirror of the joan packages (a subset of pmaports `device/testing` and
-  `temp`; it can drift: `gtk4.0` differs, see below).
+**Goal:** Turn the LG V30 (`joan`) into a reliable, power-efficient, user-friendly Mainline Linux handheld and audiophile Hi-Res DAP — combining upstream kernel drivers and bit-exact `ES9218P` Quad-DAC playback with a responsive, modern mobile UI.
 
-Historical docs under `docs/` also mention an internal tracker (Deck
-"cards") and an "internal mirror" used by the original maintainers' agents;
-those are not publicly accessible and nothing essential lives only there.
+<a id="project-status"></a>
 
-## Goal
+> [!IMPORTANT]
+> **Project Status — Active Development Preview (Source-Only):**
+> This port runs a **native Mainline Linux operating system** (`Nura` / `postmarketOS`, `KDE Plasma Mobile 6.8` or `Phosh`, `systemd`, `PipeWire`) and is currently published **as source code only** (`pmbootstrap` build — **no prebuilt end-user release images are published yet**). The Hi-Res Quad-DAC DAP pipeline, KDE Plasma Mobile `6.8` UX, internal UFS 2.1 `HS_GEAR3` storage, Wi-Fi/Bluetooth, display/GPU, `s2idle` power management, and battery charge-limit controls are hardware-verified on `LG-H930`; several smartphone subsystems (cellular voice call audio, occasional cellular boot-time RX stall, TEE fingerprint sensor) remain work-in-progress.
 
-Boot modern mainline Linux on Lance's LG V30 **US998**. First userspace
-target: Nura (the new name of postmarketOS). Stretch: AOSP-on-mainline. The phone's daily driver is
-LineageOS 22.2 (Android 15 on downstream 4.4) — the port never touches that
-install: test kernels boot tethered (`fastboot boot`, RAM-only) or from the
-recovery partition.
+---
 
-## Current state (2026-10-27)
+## Why Native Mainline Linux 7.3 + PipeWire vs. Legacy Android / Downstream 4.4?
 
-**The source of truth for per-block status is
-[`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md)**
-(last full pass 2026-09-26, rows updated individually through 2026-10-10).
-This section is only a dated pointer; where it and the matrix disagree, the
-matrix wins. Nothing below was re-tested on a phone on 2026-10-27: it is read
-from the repo histories. Anything marked *unverified* has no on-device
-evidence in these repos.
+| Dimension | Legacy Android / LineageOS (`Linux 4.4` HAL) | This Port (`Mainline Linux 7.3` + `Plasma Mobile 6.8` / `PipeWire`) |
+|---|---|---|
+| **Sample-Rate Integrity** | Android `AudioFlinger` resamples standard app audio to `48 kHz` unless bypassed by proprietary player drivers | **System-wide bit-exact `PipeWire` clock switching** (`44.1 / 48 / 88.2 / 96 / 176.4 / 192 / 352.8 / 384 kHz`) for every application |
+| **I2S Word Width & Clocking** | Vendor HAL mixer chains prone to `16-bit` truncation or opaque policy routing | **Verified `24-bit` Q31-in-32-bit I2S (`Reg #01 = 0x80`, `64·fs` BCLK)** locked at **`Full M/1` (`45.1584 MHz`)** to the local audio crystal (`DAC DPLL Lock = 1`) |
+| **Analog Output Stage & THD** | Custom ROM DAC ports frequently lose `HiFi2` `2.0 Vrms` handoff, `HPAHiQ` bias, or regional harmonic trims | **`HPAHiQ` (`Reg #48 = 0x4f`) Class-AB bias**, `Apodizing Fast Roll-Off 2` (`-0.5 dB` trim), automatic `HiFi1` (`< 60 Ω`) / **`TRUE HiFi2` `2.0 Vrms`** (`60–799 Ω`), and per-channel C2/C3 THD cancellation |
+| **Mobile UI & Responsiveness** | Aging vendor blobs locked to downstream `Linux 4.4` (`/dev/kgsl-3d0`, `/dev/ion`, vendor QMI/audio HALs) | **`< 0.3 s` instant OLED wake** (`FTS3670` fast-wake + CPU/GPU touch boost), `60 fps` spring/momentum task switcher, Android-style edge gestures, LockScreen media card & volume OSD |
+| **Battery & 24/7 Desk Power** | Continuous `4.40 V` trickle/top-off cycling at `3.3 A` fast-charge ceiling | **Cell-friendly `2.6 A` FCC cap**, writable `pmi8998_fg` **KDE Charge Limit thresholds** + `80 %` `[inhibit-charge]` wall-power bypass (`~0 mA` cell current) |
 
-- **Kernel:** mainline **v7.3-rc6** merged into the joan line (2026-10-09).
-  Board DTS `arch/arm64/boot/dts/qcom/msm8998-lg-joan.dts` (renamed from
-  `lge` on 2026-10-03). `master` and `joan/latest-clean-test` were both at
-  `dc9c6692dbfb` (2026-10-25). Some old commit hashes in these docs predate a
-  history rewrite: [`docs/kernel-history-rewrite.md`](docs/kernel-history-rewrite.md).
-- **Nura (postmarketOS):** pmaports `linux-lg-joan` 7.3.0_rc6 r6 and `device-lg-joan`
-  r29 on branch `joan/readme-build-guide` (2026-10-11); packages are named
-  `lg-joan` since 2026-10-03.
-- **Boots to Phosh** from microSD with 0 failed units on the matrix's
-  2026-10-06/07 and 2026-10-09 passes (fresh `pmbootstrap install --no-split
-  --sector-size 512`). Display, touch, GPU (freedreno, DVFS), Bluetooth,
-  Wi-Fi, NFC, USB gadget/host, wired charging, CAMSS with the IMX351 main
-  camera, and cellular data are marked working or partial in the matrix.
-- **Wi-Fi works** (WCN3990, ath10k_snoc). `wlanmdsp.mbn` ships in
-  `firmware-lg-joan` for the h930 and h932 trees. The packaged tree for
-  `us998` holds only an `ath10k` `board.bin` that no package installs;
-  whether the US998 phone relies on the h93x blobs is *unverified* here.
-  Per-model board data is an open matrix item.
+---
 
-Open issues (details and evidence in the matrix):
+## Key Engineering Highlights
 
-- **Cellular boot-time RX stall** (IPA/GSI): on 10 of 16 r60 boots on
-  2026-10-07, and again on 2026-10-09; not root-caused. Wi-Fi does not return
-  after a modem restart.
-- **Unbooted or untested:** USB-C DisplayPort alt mode (no DP sink tried),
-  CPU speed bins 0 and 1 (need a phone with those fuses), the sensor DSP's
-  sensors (SLPI boots; no registry server), FM audio path (the slim2 NGD
-  hard-hangs the SoC), the Samsung and Hynix camera colour/exposure,
-  physical NFC tags, wireless charging, GNSS.
-- **Known failures:** `callaudiod` crashed on r27 (call audio), fingerprint
-  (TEE-only on stock), UFS about 4x slower than stock, SX9320 SAR proximity
-  has no driver.
-- **Packaging drift:** the pmaports default branch `device-lge-joan` is stale
-  (2026-09-06); the active branch `joan/readme-build-guide` and the feature
-  branches `smgr-iio-build`, `bu24235-power-package`, `audio-ucm-r12`,
-  `ucm-cardid-fix`, `awb-stats-window` and `v7.3-rc6-candidate` are not
-  merged into each other. `readme-build-guide` pins the kernel at `5ad31136`
-  while `smgr-iio-build` pins `dc9c6692` (current kernel head). The
-  `lg-v30-joan-pmos-packages` mirror's `gtk4.0` (r3, 3 patches) differs from
-  `readme-build-guide`'s (r1, 2 patches).
+- **ESS SABRE ES9218P Quad-DAC (`45.1584 MHz` Local Audio Crystal, `24-bit` up to `384 kHz`):**
+  - Clocked by a dedicated local **`45.1584 MHz` (`1024 × 44.1 kHz`)** crystal oscillator on `0-0048` (`PM8998 L19` `3.296 V` analog rail), running at **`Full 45.1584 MHz (M/1)`** clock gear (`Reg #29 = 0x00`), linear `Apodizing Fast Roll-Off 2` (`Reg #07 = 0xa0`, `Reg #44 = 0x00`; `0xa8` `bypass_osf` at `352.8 / 384 kHz`), `-0.5 dB` intersample-clipping master trim, soft-mute fades across live filter/tier transitions, and live `DAC DPLL Lock` / `DAC Measured Rate mHz` ALSA telemetry.
+  - Impedance-driven `'Auto'` analog gain staging (`WCD9340` volatile MBHC ADC/FSM readback, cold-boot plug detection, `4 × 150 ms` studio-TRS settle retry, and `< 1.5 s` active 3.5 mm contact micro-bounce hold):
+    - **`< 60 Ω` IEMs** (*KZ ZS10 PRO 2*, `48 Ω`) → `HiFi1` (`1.0 Vrms` rail, `-14 dB` default `AVC` → `~0.20 Vrms`, `NORMAL` C2/C3 THD bytes).
+    - **`60–799 Ω` Studio Headphones** (*Beyerdynamic DT 770 PRO 80 Ω*, `75–79 Ω`) → **`TRUE HiFi2` (`2.0 Vrms`**, `0.0 dB` `AVC`, `ADVANCED` C2/C3 THD bytes).
+    - **`>= 800 Ω` Aux Line-Out** → `HiFi1` (`-6.0 dB` default `AVC` → `~0.50 Vrms`, `AUX` C2/C3 THD bytes; protects `600 Ω` studio cans in `HiFi2`).
+- **Fluid KDE Plasma Mobile 6.8 UX & Instant Screen Wake:**
+  - `Input: stmfts` skips redundant per-wake `FTS3670` factory CX auto-tune and repeat identity reads (`~600 ms` saved inside `drm_panel_prepare()`), paired with `joan-touch-boostd` (touch + rear power/volume button CPU/GPU boost) and `joan-app-preload` (idle-I/O LPDDR4X library prewarming).
+  - `device-lg-joan-plasma-mobile` delivers `4×` (`360×720`) logical OLED scaling, `60 fps` $C^1$-spring & horizontal-momentum app switcher, Android-style 3-stage right-edge Back (OSK → menu → back) & left-edge Forward gestures, Firefox top URL bar + touch Pull-to-Refresh + eager JS bytecode cache, Android-14 LockScreen media card (album art, blurred glow, squiggly scrubber) & LockScreen volume OSD pill, `4 %` volume steps, `30 s` screen lock even during active playback, and `joan-lock-mode {swipe|pin}`.
+- **Internal UFS 2.1 (`HS_GEAR3 Rate B`), `s2idle` & Factory FTM MACs:**
+  - MSM8998 QMP UFS PHY `HS_GEAR3 Rate B` SERDES tables, scoped `ufs-qcom` SMD-RPM `avg_bw` interconnect voting, Samsung `KLUCG4J1ED-B0C1` `PA_SAVECONFIGTIME` quirk, runtime auto-`HIBERN8`, and weekly SCSI `UNMAP` (`fstrim`).
+  - Clean `s2idle` (`qcom-wdt`, `noirq` `vMPM`, active-only `XO_A`, `PM8998` DRMS, `IPA v3.1` GSI rollback), verified `500 mA` SDP input-current clamping, writable `pmi8998_fg` `charge_control_{start,end}_threshold`, and `joan-ftm-mac` restoring factory IEEE Wi-Fi & Bluetooth MACs from LG's `FTM` partition (`"BSP Forever"`).
 
-Next steps, in order:
+---
 
-1. Pick one pmaports line as the integration branch: merge or retire the
-   feature branches, re-pin the kernel to current `master`, and refresh the
-   default branch.
-2. Root-cause the IPA/GSI boot-time RX stall (`docs/evidence/2026-10-09-ipa-rx-stall/`).
-3. Bench the untested hardware that needs only a cable or a tag: a USB-C
-   DP/HDMI adapter, physical NFC tags, a bin 0/1 phone if one exists.
-4. Close the audio gaps: callaudiod, headset detection, FM audio route.
-5. Sensors: an sns-reg registry server and the SMGR IIO series.
-6. Keep the matrix, `docs/kernel-change-ledger.md` and the candidate closure
-   packets current; this README only needs the dated summary above.
+## Repository Architecture
 
-The 2026-08-10 state and the 2026-09-24 update that used to be here are in
-[`docs/status-history.md`](docs/status-history.md). The latest handoff is
-[`docs/handoff-2026-10-09-aurel-ipa-stall.md`](docs/handoff-2026-10-09-aurel-ipa-stall.md);
-the 2026-10-03 overview of boot and open issues is
-[`docs/handoff-2026-10-03-boot-and-open-issues.md`](docs/handoff-2026-10-03-boot-and-open-issues.md).
+| Repository | Active Branch | Role |
+|---|---|---|
+| [`ansioss/lg-v30-mainline`](https://github.com/ansioss/lg-v30-mainline) | `master` | Architecture documentation, build/flash guide, hardware support matrix, single-slot wireless OTA safety harness ([`tools/ota-safety/`](tools/ota-safety/README.md)), and bring-up tools |
+| [`ansioss/linux-lg-joan`](https://github.com/ansioss/linux-lg-joan) | `joan/v7.3` | Mainline Linux `7.3.0` kernel for `lg-joan` (`msm8998-lg-joan` + `-h930`, `-h932`, `-us998` variant DTBs) |
+| [`ansioss/pmaports-lg-joan`](https://github.com/ansioss/pmaports-lg-joan) | `joan/v7.3` | Self-contained Nura (`postmarketOS`) `pmaports` tree (`linux-lg-joan 7.3.0-r4`, `alsa-ucm-conf-lg-joan 1.0-r21`, `device-lg-joan 1-r43`, `device-lg-joan-h932 1-r18`) |
 
-### Read first
+---
 
-1. This README.
-2. [`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md)
-   — per-block status; the source of truth for what works.
-3. [`docs/README.md`](docs/README.md) — index of every doc, grouped by topic.
-4. [`docs/test-results/README.md`](docs/test-results/README.md) — the
-   mandatory candidate-test index (read before any device work).
-5. [`docs/kernel-change-ledger.md`](docs/kernel-change-ledger.md) — every
-   kernel-impacting change, with evidence.
-6. [`docs/joan-firmware-and-package-requirements.md`](docs/joan-firmware-and-package-requirements.md)
-   — what firmware to extract from your own phone, and the kernel config.
+## Hardware Support Overview (`Linux 7.3.0 #5-lg-joan`)
 
-Older status snapshots (2026-07-04 .. 2026-09-24) live in
-[`docs/status-history.md`](docs/status-history.md).
+Full per-component measurements and open items are tracked in [`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md) and [`docs/h930-hi-res-dap-and-power-architecture.md`](docs/h930-hi-res-dap-and-power-architecture.md).
 
-## Branches
+| Subsystem | Hardware | Status | Notes |
+|---|---|---|---|
+| **SoC / CPU / EAS** | Kryo 280 (`4× 1.90 GHz` + `4× 2.36/2.46 GHz`) | Working | OSM + CPRh per-speed-bin DVFS, Energy-Aware Scheduling (53 OPPs), TSENS + skin thermal |
+| **Display, Touch & GPU** | `1440×2880` P-OLED (`SW43402` DSC), `FTS3670`, Adreno 540 | Working | `< 0.3 s` fast wake (`stmfts`), `257–710 MHz` devfreq + `VDD_MX` OPP voting (`GLES 3.1`), `4×` Plasma Mobile scaling |
+| **Hi-Fi Quad-DAC** | ESS SABRE `ES9218P` + `45.1584 MHz` XO | Working | `44.1–384 kHz` 24-bit I2S (`Full M/1`), auto `HiFi1` (`< 60 Ω`) / **`HiFi2` `2.0 Vrms`** (`60–799 Ω`) / `AUX` (`>= 800 Ω`), DPLL lock/rate controls |
+| **Audio Codec & Amp** | Qualcomm `WCD9340` + NXP `TFA9872` | Working | Tertiary MI2S speaker (`TFA9872`, async `SWS` start), `WCD9340` SLIMbus earpiece/mics; balanced MBHC IRQs/MICBIAS2 & studio-TRS Z-det (`joan-adsp-watchdog` guards rare QRTR race) |
+| **Internal Storage** | UFS 2.1 (`4 KiB` sectors) & microSD (`512 B`) | Working | `HS_GEAR3 Rate B` QMP PHY + scoped `avg_bw` ICC vote + Samsung `PA_SAVECONFIGTIME` quirk + runtime `HIBERN8` + SCSI `UNMAP` |
+| **Power & `s2idle`** | `PM8998` + `PMI8998` | Working | Clean `s2idle` (`qcom-wdt`, `vMPM`, `XO_A`, `IPA v3.1`), verified BC1.2 `1.8 A` `DCP` / `2.6 A` FCC, native KDE charge thresholds + `80 %` bypass |
+| **Connectivity** | `WCN3990` Wi-Fi/BT/FM, `X16` LTE, `PN547` NFC | Working / Partial | Wi-Fi (`LG_joan_*` DT tags, factory `FTM` Wi-Fi/BT MACs, WoWLAN); BT; NFC (`neard`); LTE data (`464XLAT`, occasional boot RX stall); V4L2 FM RX (`/dev/radio0`) |
+| **Cameras & Video** | `IMX351` + `S5K3M3` + `HI553`, Venus | Working / Partial | `libcamera` / Megapixels raw streaming + DNG/EGL patches; Venus hardware H.264/VP9 decode (`194 fps` @ 1080p) |
 
-Kernel ([`linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan)),
-as set by Lance on 2026-08-10
-([details](docs/ember-handoff-2026-08-10-branch-convention-corrected.md)):
+---
 
-- **`master`** — verified fixes only, clean history.
-- **`joan/latest-clean-test`** — the raw "booting but ugly" working history:
-  experiments, diagnostics and their reverts are kept on purpose as the record
-  of what was tried and what stuck. Same content as `master`, more history.
-  (Both were at `dc9c6692dbfb` on 2026-10-25; the kernel base is mainline
-  v7.3-rc6. The pmaports `linux-lg-joan` package pins a commit on this line.)
+## Quick Start: Build from Source
 
-Topic work happens on `joan/<topic>` branches and arrives by pull request.
-Don't rebase or amend another contributor's commits. (Older docs describe
-`lge-joan-bringup` as the integration branch; that is historical. Some
-commit hashes in older docs predate a history rewrite; see
-[`docs/kernel-history-rewrite.md`](docs/kernel-history-rewrite.md).)
+Complete instructions for UFS (`4096 B` sector) vs. microSD (`512 B` sector) images, out-of-tree kernel compilation, variant DTBs, and wireless single-slot OTA updates live in **[`docs/build-and-flash-guide.md`](docs/build-and-flash-guide.md)**.
 
-Nura ([`pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan)),
-state on 2026-10-27:
+```sh
+# 1. Clone the pmaports fork and register upstream pmaports for channels.cfg
+git clone -b joan/v7.3 https://github.com/ansioss/pmaports-lg-joan.git
+cd pmaports-lg-joan
+git remote add upstream https://gitlab.nura.eco/nura/pmaports.git
+git fetch --depth 1 upstream main
+cd ..
 
-- **`joan/readme-build-guide`** — the active branch: `linux-lg-joan`
-  7.3.0_rc6-r6 and `device-lg-joan` r29, with the build guide.
-  Kernel config: `device/testing/linux-lg-joan/config-lg-joan.aarch64`.
-- Feature branches (not merged into it): `joan/smgr-iio-build`,
-  `joan/bu24235-power-package`, `joan/audio-ucm-r12`, `joan/ucm-cardid-fix`,
-  `joan/awb-stats-window`, `joan/v7.3-rc6-candidate`.
-- **`device-lge-joan`** — the GitHub default branch; last commit 2026-09-06,
-  stale. (The packages were renamed `lge` → `lg` on 2026-10-03; the branch and
-  repo names were not.)
+# 2. Configure pmbootstrap (vendor: lg, codename: joan or joan-h932, ui: plasma-mobile)
+pmbootstrap -p "$PWD/pmaports-lg-joan" init
+pmbootstrap config aports "$PWD/pmaports-lg-joan"
 
-## Repo layout
+# 3a. Build internal UFS split images (4096-byte sectors)
+pmbootstrap install --split
 
-| Path | What |
-|---|---|
-| `make-testimage.sh` | bring-up image: kernel + [USB-gadget initramfs](initramfs/root/init) |
-| `make-pmos-image.sh` | pmOS image: new kernel + ramdisk/cmdline reused from a working pmOS image |
-| `make-pmos-image-fw.sh` | as above, plus GPU/BT firmware injected into the initramfs (legacy path) |
-| `scripts/lib/bootimg.sh` | shared helpers: kernel lookup, joan `mkbootimg` offsets, (un)packing |
-| `scripts/tethered-test.sh` | safe tethered RAM-boot + classify runner (read its safety header) |
-| `scripts/make-pmos-image-recovery.sh`, `scripts/patch-initramfs-recovery.sh` | pmOS initramfs with bounded, self-healing boot waits |
-| `scripts/sd-fsck-repair.sh`, `scripts/sd-throughput.sh` | SD rootfs fsck (from LineageOS) and read-only SD benchmark |
-| `scripts/read-pstore-partition.sh`, `scripts/read-imem-reset-reason.sh` | post-crash evidence readers (run from LineageOS) |
-| `scripts/dtb-check-reg-overlaps.sh` | static MMIO-overlap check; run on every DTB before booting |
-| `scripts/check.sh` | host-only repo health check (script syntax, shellcheck, doc links) |
-| `scripts/install-git-hooks.sh`, `scripts/hooks/commit-msg` | attribution-trailer hook |
-| `tools/` | static aarch64 probes (`msmprobe`, `msmsubmit`) and `wdkill`; `make -C tools`. Since 2026-10: `tools/bench`, `tools/memmap`, `tools/socmap` and helper scripts for the matrix work |
-| `device/` | files installed on the pmOS rootfs (BT address service) |
-| `docs/` | handoffs, test packets, ledger, downstream references — see [docs/README.md](docs/README.md); the status table is [`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md); bench evidence is in `docs/evidence/` |
-
-## Build + test image
-
-Host tools: `aarch64-linux-gnu-gcc`, `mkbootimg`/`unpack_bootimg` (AOSP
-`system/tools/mkbootimg`), `cpio`, `gzip`, `python3`; `adb`/`fastboot` for
-device work; optional `ccache`, `shellcheck`, `fdtget`.
-
-```bash
-# kernel: always build out-of-tree (O=). An in-tree build leaves the source
-# tree "not clean" and breaks every later O= build.
-cd <linux-lg-v30-joan checkout>
-# current: the config the pmaports kernel package ships (not re-verified here as an O= build start)
-cp <pmaports-lge-joan>/device/testing/linux-lg-joan/config-lg-joan.aarch64 "$O/.config"
-# 2026-08 master only: cp <lg-v30-port>/docs/master-47041183b.config "$O/.config"
-make O="$O" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-     CC="ccache aarch64-linux-gnu-gcc" -j"$(nproc)" Image.gz modules dtbs
-
-# images: KDIR is the kernel source tree or the O= build directory
-cd <lg-v30-port>
-scripts/dtb-check-reg-overlaps.sh "$O/arch/arm64/boot/dts/qcom/msm8998-lg-joan.dtb"
-KDIR="$O" ./make-testimage.sh                                  # -> out/boot-joan-mainline.img
-KDIR="$O" ./make-pmos-image.sh out/<working-pmos>.img out/<new>.img
+# 3b. Or build a non-destructive microSD image (512-byte sectors)
+pmbootstrap install --no-split --sector-size 512
 ```
 
-Build traps that have cost real boots:
+---
 
-- **`make olddefconfig` does not enable newly available drivers.** Start from
-  a known-good `.config` (`config-lg-joan.aarch64` in pmaports, or
-  `docs/master-47041183b.config` for the August `master`) rather than
-  `defconfig`/`olddefconfig`; that is how the fuel gauge went missing.
-  RAM-booted kernels never match `/lib/modules`, so these must be `=y`, not
-  `=m`: `BATTERY_PMI8998_FG CHARGER_QCOM_SMB2 QCOM_SPMI_RRADC
-  QCOM_SPMI_ADC5 QCOM_SPMI_ADC_TM5 QCOM_Q6V5_MSS QRTR QRTR_SMD
-  QCOM_SYSMON QCOM_RMTFS_MEM` (plus `TOUCHSCREEN_STMFTS` and
-  `MSM_GPUCC_8998` — see the A182 and mas_ipa packets).
-- **Compare image size with images already known to boot** before booting.
-  A kernel ~1 MB light means a lost `.config`, not your code change
-  ([write-up](docs/ember-2026-08-10-unpin-result-was-confounded.md)).
-- ccache only applies with `CC="ccache aarch64-linux-gnu-gcc"`;
-  `/usr/lib/ccache` shims native compilers only.
+## Documentation & Tooling
 
-The bring-up initramfs (`initramfs/root/init`) brings up a USB ECM+ACM gadget at
-172.16.42.1 with telnetd and a ttyGS0 shell: `ip addr add 172.16.42.2/24 dev
-<usb-if>` then `telnet 172.16.42.1`.
+- **[`docs/h930-hi-res-dap-and-power-architecture.md`](docs/h930-hi-res-dap-and-power-architecture.md)** — Register-level reference on the `ES9218P` `45.1584 MHz` clock proof, impedance/gain/THD tables, `WCD9340` MBHC fixes, `FTS3670` fast screen wake, UFS `HS_GEAR3` + interconnect voting, `s2idle` wakeup hierarchy, and battery charge-inhibit controls.
+- **[`docs/build-and-flash-guide.md`](docs/build-and-flash-guide.md)** — End-to-end `pmbootstrap` build, UFS/microSD flashing, out-of-tree kernel workflow, `joan-lock-mode` / `joan-dap-profile` / `joan-charge-limit` usage, hardware recovery, and wireless OTA procedures.
+- **[`tools/ota-safety/README.md`](tools/ota-safety/README.md)** — Single-slot wireless OTA safety harness (`10-joan-preflight`, `joan-ota-verify`, `joan-ota-bootcount`, `joan-ota-deadman`).
+- **[`docs/joan-hardware-support-matrix.md`](docs/joan-hardware-support-matrix.md)** — Detailed hardware block status matrix.
+- **[`docs/README.md`](docs/README.md)** & **[`docs/status-history.md`](docs/status-history.md)** — Index of historical bring-up notes, test packets, and SoC/display/camera investigation records.
 
-Boot format (from LineageOS BoardConfig): `Image.gz-dtb` appended DTB, base
-0x0, pagesize 4096, ramdisk offset 0x02000000 (see `scripts/lib/bootimg.sh`).
-Test with `sudo -n fastboot boot <img>` after entering fastboot via
-`adb reboot bootloader`. Recovery from a hang: hold Power + Volume-Down ~8 s,
-which returns to LineageOS. After any early reset/panic, immediately run
-`scripts/read-pstore-partition.sh` from LineageOS root. Fallback if
-`fastboot boot` is ever unavailable: flash the **recovery** partition (never
-boot) with Lance's approval, then key-combo boot it (Vol-Down + Power,
-release/re-hold Power at the LG logo).
+<details>
+<summary><strong>Repository Layout</strong></summary>
 
-## Procedures
-
-- **SD card filesystem (the pmOS rootfs lives on the microSD).** Runbook:
-  `docs/sd-card-fsck-and-recovery.md`; helper: `scripts/sd-fsck-repair.sh`.
-  - Read-only pre-boot check (no authorization needed):
-    `IMG=<pmos-boot.img> scripts/sd-fsck-repair.sh check` — runs the pmOS
-    initramfs's e2fsck 1.47.4 from LineageOS. LineageOS's own e2fsck 1.46.2
-    cannot check `p2`; its "still has errors" means "could not check".
-  - Repair (persistent write — Lance must be present and approving):
-    `AUTH=yes-i-have-owner-authorization IMG=<img> scripts/sd-fsck-repair.sh repair`.
-    Trigger: "FSCK repair wait timed out" on a RAM boot. rc 1 = corrected;
-    rc >= 4 = hard errors, replace/reimage the card.
-  - Set `HOST=<ssh-host>` if the phone is attached to another machine,
-    `SERIAL=<adb-serial>` if more than one device is attached.
-- **Before any push to this repo:** `scripts/check.sh`.
-
-## Work parcels
-
-**Claim a parcel by opening a GitHub issue on this repo (or commenting on an
-existing one) so work isn't duplicated; deliver via pull request.**
-
-| # | Parcel | Status | Needs device? |
-|---|---|---|---|
-| P0 | Kernel build + boot.img packaging | DONE | no |
-| P1 | Cross-check RPM regulator voltages against downstream `msm8998-joan-common-pm.dtsi` | open | no |
-| P2 | SW43402 panel data from downstream | DONE — `docs/panel-sw43402.md` | no |
-| P3 | Display path verdict | DONE — DPU1, `docs/display-path.md` | no |
-| P4 | FTS3670 touchscreen | DONE — device-proven; phantom contacts fixed 2026-08-10 | — |
-| P5 | Unlock, LineageOS, first tethered mainline boot | DONE (2026-07-10) | — |
-| P6 | pmOS device package | in progress in [`pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan) (branch `joan/readme-build-guide`) | no |
-| P7 | Wi-Fi: WLFW service 69 / `wlanmdsp.mbn` | works per the matrix (`wlanmdsp.mbn` ships in `firmware-lg-joan` for h930/h932); open: per-model board data, Wi-Fi does not survive a modem restart | yes |
-| P8 | A540 runtime PM: GPU never suspends (staged ICC-vote + unpin retest) | open | yes |
-| P9 | Charging path moves current | open | yes |
-| P10 | Suspend/resume (s2idle) | open | yes |
-| P11 | Closure packets for the 2026-08-08..10 device work (see `docs/test-results/README.md`) | open | no |
-| P12 | Power key IRQ stuck at 46: retest with the new debounce, or retire | open | yes |
-
-## Conventions (binding)
-
-- **Commits**: kernel-style subjects (`arm64: dts: qcom: ...`), detailed body
-  (what + why), a DCO `Signed-off-by:` from the **human** contributor, and an
-  `Assisted-by: <harness>:<provider>/<model actually running>` trailer for AI
-  assistance (kernel.org coding-assistant policy). Never `Co-Authored-By` for
-  AI, never an AI `Signed-off-by`. See [CONTRIBUTING.md](CONTRIBUTING.md);
-  `scripts/install-git-hooks.sh` installs a hook that enforces this.
-- **AI attribution on public docs/artifacts**: the same `Assisted-by:`
-  identity, plus the date and update scope where useful.
-- **Safety**: nothing in this project flashes, deletes, or modifies the phone
-  or any partition without Lance present and approving. Test images are built
-  to `out/` and go nowhere else. The downstream kernel tree is reference-only.
-- **State**: when you finish or hand off, update your parcel issue and, if the
-  facts here changed, the *Current state* section above. Move superseded
-  snapshots to `docs/status-history.md` rather than deleting them.
-- **Candidate closure packets**: after every device test or meaningful
-  host-only candidate checkpoint, create `docs/test-results/<candidate>-<date>.md`
-  from `docs/templates/candidate-test-closure.md` and update the read-first
-  index. Except for immediate safety recovery, do not start the next
-  experiment before closure. (Maintainers also mirror the result to their
-  private tracker; outside contributors skip that step.)
-- **Project history / attribution index**: when a session materially changes
-  the project, update `docs/project-history-and-attribution.md`.
-- **Dependency tracking**: any host package install or external source
-  download made for this project gets a row in `docs/dependency-tracker.md`.
-- **Kernel change tracking**: every kernel-impacting change is entered in
-  `docs/kernel-change-ledger.md` before handoff, with commit hash or patch
-  path, touched files, evidence, and status (`upstream-candidate`,
-  `bringup-local`, `debug-only`, `rejected`, or `unknown`). Public/PR-ready
-  work must also satisfy `docs/public-upstreaming-plan.md`.
-
-## Provenance
-
-See [PROVENANCE.md](PROVENANCE.md) for what is original to this project vs
-borrowed/derived, and `docs/project-history-and-attribution.md` for who did
-what, when.
-
-## Original maintainers' local layout
-
-For reading older docs only; any layout works if you set `KDIR`.
-
-| What | Where |
+| Path | Purpose |
 |---|---|
-| This project | `~/vibe-coding-projects/coding/lg-v30-port/` |
-| Mainline kernel tree | `~/vibe-coding-projects/coding/linux-mainline-v30/` (the scripts' fallback when `KDIR` is unset) |
-| 2026-08-10 build dir | `/data/buildcache/kbuild/build-integration-d38242fb5` |
-| Downstream reference kernel | `~/vibe-coding-projects/coding/android_kernel_lge_msm8998/` (LineageOS 4.4, **read-only — never build or modify**); joan DTS under `arch/arm64/boot/dts/lge/msm8998-joan/` |
-| Board DTS (kernel repo) | `arch/arm64/boot/dts/qcom/msm8998-lg-joan.dts` (was `msm8998-lge-joan.dts` before 2026-10-03) |
+| `docs/` | Architecture specifications, build/flash guide, hardware matrix, and historical bring-up archive |
+| `tools/ota-safety/` | `boot-deploy` preflight hook, Android boot image/UUID verifier, bootloop guard, and 600 s dead-man rollback |
+| `scripts/` | `boot.img` pack/unpack helpers (`scripts/lib/bootimg.sh`), DTB overlap checker (`scripts/dtb-check-reg-overlaps.sh`), repo health check (`scripts/check.sh`), and tethered RAM-boot utilities |
+| `initramfs/` | Minimal BusyBox USB-gadget bring-up initramfs (`172.16.42.1`) and static `wdkill` helper |
+| `tools/` | Low-level `aarch64` DRM/register probes (`msmprobe`, `msmsubmit`), memory-map verifiers (`tools/memmap`), and bench scripts |
 
-Assisted-by: Claude-Code
-Date: 2026-09-23
-Update-scope: README restructured around the 2026-08-10 state; history moved to docs/status-history.md.
+</details>
 
-Assisted-by: Grok Bot
-Date: 2026-10-27
-Update-scope: Current state, branches, build snippet and names refreshed from the repo histories (nothing re-tested on a phone); 2026-08-10 snapshot moved to docs/status-history.md.
+---
+
+## Credits & Provenance
+
+This port builds on the foundational MSM8998 / LG V30 (`US998`) mainline bring-up by Lance and contributors in [`ShapeShifter499/lg-v30-port`](https://github.com/ShapeShifter499/lg-v30-port), [`ShapeShifter499/linux-lg-v30-joan`](https://github.com/ShapeShifter499/linux-lg-v30-joan), and [`ShapeShifter499/pmaports-lge-joan`](https://github.com/ShapeShifter499/pmaports-lge-joan), alongside hardware references from LineageOS `joan` (`android_kernel_lge_msm8998`, `GPL-2.0`) and upstream Linux / Nura (`postmarketOS`).
+
+No proprietary firmware binaries are stored in this repository; see [`PROVENANCE.md`](PROVENANCE.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md) for detailed authorship provenance, licensing (`GPL-2.0-only` kernel/DTS derivations, `GPL-2.0-or-later` KDE Plasma Mobile QML components, `MIT` / `BSD-3-Clause` packaging & scripts), and contribution guidelines.

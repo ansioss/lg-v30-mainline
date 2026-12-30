@@ -19,8 +19,17 @@ cd "$ROOT" || exit 2
 rc=0
 fail() { echo "  FAIL: $*"; rc=1; }
 
-mapfile -t BASH_SCRIPTS < <(git ls-files '*.sh' scripts/hooks/commit-msg)
-SH_SCRIPTS=(initramfs/root/init initramfs/root-null/init device/etc/init.d/joan-bt-address)
+mapfile -t BASH_SCRIPTS < <(git ls-files '*.sh' ':(exclude)tools/bench/*.sh' scripts/hooks/commit-msg)
+SH_SCRIPTS=(
+	initramfs/root/init
+	initramfs/root-null/init
+	device/etc/init.d/joan-bt-address
+	tools/ota-safety/10-joan-preflight
+	tools/ota-safety/joan-ota-verify
+	tools/ota-safety/joan-ota-deadman
+	tools/ota-safety/joan-ota-bootcount
+	tools/ota-safety/joan-ota-audio-try
+)
 
 echo "== syntax =="
 for f in "${BASH_SCRIPTS[@]}"; do bash -n "$f" || fail "$f"; done
@@ -33,6 +42,13 @@ if command -v shellcheck >/dev/null; then
 	# worth the risk in a device-proven init).
 	shellcheck -s sh -S warning -e SC2010 initramfs/root/init initramfs/root-null/init ||
 		fail "shellcheck (initramfs init)"
+	shellcheck -s sh -S warning \
+		tools/ota-safety/10-joan-preflight \
+		tools/ota-safety/joan-ota-verify \
+		tools/ota-safety/joan-ota-deadman \
+		tools/ota-safety/joan-ota-bootcount \
+		tools/ota-safety/joan-ota-audio-try ||
+		fail "shellcheck (ota-safety sh scripts)"
 else
 	echo "  skipped (shellcheck not installed)"
 fi

@@ -10,6 +10,27 @@ it. For the current state, read [the README](../README.md),
 
 Relative paths below were written from the repo root (e.g. `docs/...`).
 
+## Upstream snapshot (2026-10-27), superseded by 2026-12-30 Mainline 7.3.0 Hi-Res DAP & Power milestone
+
+Archived on 2026-12-30 when the top-level `README.md` was rebuilt around the
+`Linux 7.3.0` (`7.3.0-r4`) H930/US998/H932 Hi-Res Quad-DAC (`HiFi1`/`HiFi2`
+`2.0 Vrms`, `384 kHz`), KDE Plasma Mobile `6.8`, UFS 2.1 `HS_GEAR3 Rate B`,
+`s2idle`, and battery charge-threshold release (see [`h930-hi-res-dap-and-power-architecture.md`](h930-hi-res-dap-and-power-architecture.md)
+and [`build-and-flash-guide.md`](build-and-flash-guide.md)). Prior to that
+milestone, the upstream `US998` summary on 2026-10-27 recorded:
+
+- Kernel base `v7.3-rc6` (`dc9c6692dbfb`), `pmaports` `linux-lg-joan 7.3.0_rc6-r6`
+  and `device-lg-joan r29` booting Phosh from microSD with 0 failed units.
+- Open items subsequently resolved in `7.3.0-r4`: internal UFS 2.1 throughput
+  (`HS_GEAR3` + `avg_bw` interconnect vote), `ES9218P` Quad-DAC impedance-driven
+  `HiFi1`/`HiFi2` (`2.0 Vrms`) & `WCD9340` cold-boot/TRS MBHC, per-model
+  `H930`/`H932`/`US998` DTBs, `s2idle` watchdog/vMPM/IPA sleep fixes, and BC1.2
+  charging + `80 %` wall-power bypass.
+- Items still open from 2026-10-27: cellular boot-time IPA/GSI RX stall
+  ([`handoff-2026-10-09-aurel-ipa-stall.md`](handoff-2026-10-09-aurel-ipa-stall.md)),
+  `callaudiod` voice-call routing, physical USB-C DP alt-mode sink test, SLPI
+  IIO sensor series, and TEE-only fingerprint hardware.
+
 ## Current state (2026-08-10), superseded by README 2026-10-27
 
 Moved verbatim from the README on 2026-10-27; the README now carries a
